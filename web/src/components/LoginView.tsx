@@ -1,0 +1,129 @@
+import { useState } from 'react';
+import { Globe, Sun, Moon, LogIn } from 'lucide-react';
+import { ActiveNodeInfo, apiFetch, clearManualServerOverride, getServerUrl, setServerUrl, setToken, User } from '../api';
+
+interface Props {
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+  nodeInfo: ActiveNodeInfo | null;
+  onLogin: (user: User) => void;
+  onServerChange: () => void;
+}
+
+export function LoginView({ theme, onToggleTheme, nodeInfo, onLogin, onServerChange }: Props) {
+  const [serverInput, setServerInput] = useState(getServerUrl());
+  const [showServer, setShowServer] = useState(false);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      if (serverInput.trim()) setServerUrl(serverInput);
+      const res = await apiFetch<{ token: string; user: User }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      setToken(res.token);
+      onLogin(res.user);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="center-page">
+      <div className="auth-sheet">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <span className="node-pill">
+            <span className="status-dot status-ok" style={{ marginRight: 0 }} />
+            {nodeInfo?.hostname || 'Connected'}
+          </span>
+          <button className="btn btn-sm" onClick={onToggleTheme}>
+            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+            {theme === 'light' ? 'โหมดมืด' : 'โหมดสว่าง'}
+          </button>
+        </div>
+
+        <div style={{ textAlign: 'center', marginBottom: 18 }}>
+          <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-sticker" />
+          <h1 style={{ margin: '10px 0 4px', fontSize: 20 }}>ยินดีต้อนรับสู่ XenDrive</h1>
+          <p style={{ color: 'var(--ink-muted)', fontSize: 13, margin: 0 }}>
+            คลาวด์ส่วนตัวบนเครื่องของคุณ (Rust + phai-sql)
+          </p>
+        </div>
+
+        {error && <div className="alert alert-err">{error}</div>}
+
+        <form onSubmit={handleSubmit} className="form-grid">
+          <div className="field">
+            <label>ชื่อผู้ใช้</label>
+            <input
+              className="input"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              required
+            />
+          </div>
+
+          <div className="field">
+            <label>รหัสผ่าน</label>
+            <input
+              className="input"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+          </div>
+
+          <button className="btn btn-sky" type="submit" disabled={loading}>
+            <LogIn size={16} />
+            {loading ? 'กำลังตรวจสอบ...' : 'เข้าสู่ระบบ'}
+          </button>
+
+          <div style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ paddingLeft: 0 }}
+              onClick={() => setShowServer((v) => !v)}
+            >
+              <Globe size={13} />
+              {showServer ? 'ซ่อน URL เซิร์ฟเวอร์' : 'สลับ URL เซิร์ฟเวอร์เอง'}
+            </button>
+            {showServer && (
+              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                <input
+                  className="input"
+                  value={serverInput}
+                  onChange={(e) => setServerInput(e.target.value)}
+                  placeholder="https://... หรือเว้นว่างเพื่อใช้ Auto-Discovery"
+                />
+                <button
+                  type="button"
+                  className="btn btn-mint"
+                  onClick={() => {
+                    if (serverInput.trim()) setServerUrl(serverInput);
+                    else clearManualServerOverride();
+                    onServerChange();
+                  }}
+                >
+                  สลับ
+                </button>
+              </div>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

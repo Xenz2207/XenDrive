@@ -1,0 +1,7 @@
+name = "xendrive-discovery"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[kv_namespaces]]
+binding = "XENDRIVE_NODES"
+id = "ff25350ccb414c9d8f93df60bcb4c848"

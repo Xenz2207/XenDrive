@@ -1,0 +1,32 @@
+# Build artifacts
+/server/target/
+/web/node_modules/
+/web/dist/
+/web/.vercel/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/installer/dist/
+
+# Runtime data & secrets
+/data/
+*.phdb
+*.phdb-wal
+*.phdb-shm
+*.phdb-journal
+config.json
+.env
+.env.local
+*.jks
+*.keystore
+installer/cluster-secret.txt
+**/tunnel-config.json
+
+# OS / Editor / Tool caches
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.wrangler/
+*.tsbuildinfo

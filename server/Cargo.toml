@@ -1,0 +1,43 @@
+[package]
+name = "xendrive-server"
+version = "2.0.0"
+edition = "2021"
+description = "XenDrive v2 — Self-hosted personal cloud drive server powered by Rust + phai-sql"
+
+[dependencies]
+phai-sql = { git = "https://github.com/kirati-ai/phai-sql" }
+
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower-http = { version = "0.6", features = ["cors", "fs", "trace", "limit"] }
+futures-util = "0.3"
+bytes = "1"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+mime_guess = "2"
+clap = { version = "4", features = ["derive"] }
+
+# Pure-Rust crypto (matches phai-sql deps, zero C/OpenSSL build deps)
+argon2 = "0.5"
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+hex = "0.4"
+getrandom = "0.2"
+
+# Pure-Rust EXIF + ZIP (deflate via miniz_oxide, zero C deps)
+kamadak-exif = "0.5"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+# Disk space & drive listing (pure Rust / WinAPI bindings)
+sysinfo = "0.33"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

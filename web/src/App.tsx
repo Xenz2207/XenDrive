@@ -1,0 +1,692 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Image as ImageIcon,
+  Film,
+  FileText,
+  Layers,
+  Upload,
+  Download,
+  Wifi,
+  Shield,
+  LogOut,
+  Search,
+  Trash2,
+  X,
+  LayoutGrid,
+  List,
+  Sun,
+  Moon,
+  RefreshCw,
+} from 'lucide-react';
+import {
+  ActiveNodeInfo,
+  apiFetch,
+  clearManualServerOverride,
+  dateKey,
+  discoverActiveServer,
+  fileContentUrl,
+  FileItem,
+  formatBytes,
+  formatDateHeading,
+  formatDateTime,
+  getToken,
+  MeResponse,
+  setServerUrl,
+  setToken,
+  uploadFileChunked,
+  User,
+} from './api';
+import { SetupWizard } from './components/SetupWizard';
+import { LoginView } from './components/LoginView';
+import { ExportModal } from './components/ExportModal';
+import { SyncGuideView } from './components/SyncGuideView';
+import { AdminView } from './components/AdminView';
+
+type Tab = 'all' | 'photo' | 'video' | 'file' | 'sync' | 'admin';
+
+export function useTheme() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+  );
+  const toggleTheme = () => {
+    const next = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('xendrive_theme', next);
+  };
+  return { theme, toggleTheme };
+}
+
+export function App() {
+  const { theme, toggleTheme } = useTheme();
+  const [bootState, setBootState] = useState<'loading' | 'offline' | 'setup' | 'login' | 'ready'>('loading');
+  const [nodeInfo, setNodeInfo] = useState<ActiveNodeInfo | null>(null);
+  const [manualUrl, setManualUrl] = useState('');
+  const [me, setMe] = useState<MeResponse | null>(null);
+  const [tab, setTab] = useState<Tab>('all');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<'created_desc' | 'created_asc' | 'name_asc' | 'size_desc'>('created_desc');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [showExport, setShowExport] = useState(false);
+  const [previewItem, setPreviewItem] = useState<FileItem | null>(null);
+  const [uploadStatus, setUploadStatus] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const boot = async () => {
+    setBootState('loading');
+    const info = await discoverActiveServer();
+    setNodeInfo(info);
+    if (!info.online) {
+      setBootState('offline');
+      return;
+    }
+    try {
+      const health = await apiFetch<{ setup_complete: boolean }>('/api/health');
+      if (!health.setup_complete) {
+        setBootState('setup');
+        return;
+      }
+      if (!getToken()) {
+        setBootState('login');
+        return;
+      }
+      const meRes = await apiFetch<MeResponse>('/api/auth/me');
+      setMe(meRes);
+      setBootState('ready');
+    } catch {
+      if (info.mode === 'discovered' || info.mode === 'manual') {
+        setBootState('login');
+      } else {
+        setBootState('login');
+      }
+    }
+  };
+
+  useEffect(() => {
+    boot();
+  }, []);
+
+  const refreshMe = async () => {
+    const meRes = await apiFetch<MeResponse>('/api/auth/me');
+    setMe(meRes);
+  };
+
+  const loadFiles = async () => {
+    if (tab === 'sync' || tab === 'admin') return;
+    setLoadingFiles(true);
+    try {
+      const qs = new URLSearchParams({ category: tab, sort });
+      if (search.trim()) qs.set('q', search.trim());
+      if (fromDate) qs.set('from', fromDate);
+      if (toDate) qs.set('to', toDate);
+      const res = await apiFetch<{ files: FileItem[] }>(`/api/files?${qs.toString()}`);
+      setFiles(res.files || []);
+    } catch {
+      setFiles([]);
+    } finally {
+      setLoadingFiles(false);
+    }
+  };
+
+  useEffect(() => {
+    if (bootState === 'ready') {
+      loadFiles();
+    }
+  }, [bootState, tab, sort, fromDate, toDate]);
+
+  const groupedFiles = useMemo(() => {
+    const groups: { key: string; label: string; items: FileItem[] }[] = [];
+    const map = new Map<string, { key: string; label: string; items: FileItem[] }>();
+    for (const f of files) {
+      const k = dateKey(f.created_ts);
+      let g = map.get(k);
+      if (!g) {
+        g = { key: k, label: formatDateHeading(f.created_ts), items: [] };
+        map.set(k, g);
+        groups.push(g);
+      }
+      g.items.push(f);
+    }
+    return groups;
+  }, [files]);
+
+  const handleUploadFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const arr = Array.from(fileList);
+    for (let i = 0; i < arr.length; i++) {
+      const f = arr[i];
+      setUploadStatus(`กำลังอัปโหลด (${i + 1}/${arr.length}) ${f.name}...`);
+      try {
+        await uploadFileChunked(f, (pct) => {
+          setUploadStatus(`กำลังอัปโหลด (${i + 1}/${arr.length}) ${f.name} — ${pct}%`);
+        });
+      } catch (e) {
+        alert(`อัปโหลด ${f.name} ไม่สำเร็จ: ${(e as Error).message}`);
+      }
+    }
+    setUploadStatus('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    await Promise.all([refreshMe(), loadFiles()]);
+  };
+
+  const handleDelete = async (item: FileItem) => {
+    if (!window.confirm(`ต้องการลบ "${item.name}" ถาวรหรือไม่?`)) return;
+    await apiFetch(`/api/files/${item.id}`, { method: 'DELETE' });
+    if (previewItem?.id === item.id) setPreviewItem(null);
+    await Promise.all([refreshMe(), loadFiles()]);
+  };
+
+  const handleLogout = () => {
+    setToken(null);
+    setMe(null);
+    setBootState('login');
+  };
+
+  const onAuthSuccess = async (_user: User) => {
+    await refreshMe();
+    setBootState('ready');
+  };
+
+  if (bootState === 'loading') {
+    return (
+      <div className="center-page">
+        <div className="auth-sheet" style={{ textAlign: 'center' }}>
+          <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-sticker" />
+          <div style={{ fontWeight: 700, marginTop: 12 }}>กำลังค้นหาเครื่อง XenDrive Server...</div>
+          <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 4 }}>
+            เชื่อมต่ออัตโนมัติผ่านระบบ Discovery
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (bootState === 'offline') {
+    return (
+      <div className="center-page">
+        <div className="auth-sheet" style={{ textAlign: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button className="btn btn-sm" onClick={toggleTheme}>
+              {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+              {theme === 'light' ? 'โหมดมืด' : 'โหมดสว่าง'}
+            </button>
+          </div>
+          <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-sticker" />
+          <h2 style={{ margin: '12px 0 6px', fontSize: 18 }}>ยังไม่พบเครื่องเซิร์ฟเวอร์ที่ออนไลน์</h2>
+          <p style={{ color: 'var(--ink-muted)', fontSize: 13, margin: '0 0 16px' }}>
+            กรุณาดับเบิลคลิกไฟล์ <code>install-and-run.bat</code> บนคอมพิวเตอร์ที่ติดตั้ง XenDrive Server
+            ระบบจะเชื่อมต่อให้อัตโนมัติทันที
+          </p>
+          <button
+            className="btn btn-sky"
+            style={{ width: '100%', marginBottom: 14 }}
+            onClick={() => {
+              clearManualServerOverride();
+              boot();
+            }}
+          >
+            <RefreshCw size={15} /> ค้นหาเซิร์ฟเวอร์อีกครั้ง
+          </button>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input
+              className="input"
+              value={manualUrl}
+              onChange={(e) => setManualUrl(e.target.value)}
+              placeholder="หรือกรอก URL เซิร์ฟเวอร์เอง (https://...)"
+            />
+            <button
+              className="btn btn-mint"
+              onClick={() => {
+                if (manualUrl.trim()) {
+                  setServerUrl(manualUrl);
+                  boot();
+                }
+              }}
+            >
+              เชื่อมต่อ
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (bootState === 'setup') {
+    return <SetupWizard theme={theme} onToggleTheme={toggleTheme} onComplete={onAuthSuccess} />;
+  }
+
+  if (bootState === 'login' || !me) {
+    return <LoginView theme={theme} onToggleTheme={toggleTheme} nodeInfo={nodeInfo} onLogin={onAuthSuccess} onServerChange={boot} />;
+  }
+
+  const quotaPct =
+    me.user.quota_bytes && me.user.quota_bytes > 0
+      ? Math.min(100, Math.round((me.usage_bytes / me.user.quota_bytes) * 100))
+      : 0;
+
+  const pageTitle =
+    tab === 'sync' ? 'ซิงค์อัตโนมัติ (Wi-Fi & iPhone)' : 'จัดการระบบและบัญชีผู้ใช้';
+
+  return (
+    <div className="app-shell">
+      {/* Desktop Sidebar */}
+      <aside className="sidebar">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
+          <div className="brand">
+            <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-mini" />
+            <span>XenDrive</span>
+          </div>
+          <button
+            className="btn btn-sm"
+            onClick={toggleTheme}
+            title={theme === 'light' ? 'สลับเป็นโหมดมืด' : 'สลับเป็นโหมดสว่าง'}
+          >
+            {theme === 'light' ? <Moon size={14} color="#8b5cf6" /> : <Sun size={14} color="#fbbf24" />}
+          </button>
+        </div>
+
+        <div className="node-pill">
+          <span className="status-dot status-ok" style={{ marginRight: 0 }} />
+          <span>{nodeInfo?.hostname || 'Local Server'}</span>
+        </div>
+
+        <button
+          className="btn btn-sky"
+          onClick={() => fileInputRef.current?.click()}
+          style={{ width: '100%' }}
+        >
+          <Upload size={15} /> อัปโหลดไฟล์
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => handleUploadFiles(e.target.files)}
+        />
+
+        <nav className="nav-list">
+          <button className={`nav-item ${tab === 'all' ? 'active' : ''}`} onClick={() => setTab('all')}>
+            <span className="nav-left">
+              <span className="nav-icon-pill" style={{ background: 'var(--sky)' }}><Layers size={13} /></span>
+              ทั้งหมด
+            </span>
+            <span className="nav-count">{me.counts.all}</span>
+          </button>
+          <button className={`nav-item ${tab === 'photo' ? 'active' : ''}`} onClick={() => setTab('photo')}>
+            <span className="nav-left">
+              <span className="nav-icon-pill" style={{ background: 'var(--coral)' }}><ImageIcon size={13} /></span>
+              รูปภาพ
+            </span>
+            <span className="nav-count">{me.counts.photo}</span>
+          </button>
+          <button className={`nav-item ${tab === 'video' ? 'active' : ''}`} onClick={() => setTab('video')}>
+            <span className="nav-left">
+              <span className="nav-icon-pill" style={{ background: 'var(--violet)' }}><Film size={13} /></span>
+              วิดีโอ
+            </span>
+            <span className="nav-count">{me.counts.video}</span>
+          </button>
+          <button className={`nav-item ${tab === 'file' ? 'active' : ''}`} onClick={() => setTab('file')}>
+            <span className="nav-left">
+              <span className="nav-icon-pill" style={{ background: 'var(--mint)' }}><FileText size={13} /></span>
+              ไฟล์เอกสาร
+            </span>
+            <span className="nav-count">{me.counts.file}</span>
+          </button>
+
+          <div className="nav-divider" />
+
+          <button className="nav-item" onClick={() => setShowExport(true)}>
+            <span className="nav-left">
+              <span className="nav-icon-pill" style={{ background: 'var(--amber)' }}><Download size={13} /></span>
+              ดาวน์โหลด ZIP
+            </span>
+          </button>
+          <button className={`nav-item ${tab === 'sync' ? 'active' : ''}`} onClick={() => setTab('sync')}>
+            <span className="nav-left">
+              <span className="nav-icon-pill" style={{ background: 'var(--sky)' }}><Wifi size={13} /></span>
+              Wi-Fi ซิงค์ & iPhone
+            </span>
+          </button>
+          {me.user.role === 'admin' && (
+            <button className={`nav-item ${tab === 'admin' ? 'active' : ''}`} onClick={() => setTab('admin')}>
+              <span className="nav-left">
+                <span className="nav-icon-pill" style={{ background: 'var(--violet)' }}><Shield size={13} /></span>
+                ผู้ดูแลระบบ
+              </span>
+            </button>
+          )}
+        </nav>
+
+        <div className="quota-box">
+          <div style={{ fontWeight: 700, color: 'var(--ink)' }}>{me.user.display_name}</div>
+          <div className="num" style={{ color: 'var(--ink-muted)', marginTop: 2 }}>
+            {formatBytes(me.usage_bytes)} / {formatBytes(me.user.quota_bytes)}
+          </div>
+          {me.user.quota_bytes && (
+            <div className="progress-track">
+              <div
+                className="progress-fill"
+                style={{
+                  width: `${quotaPct}%`,
+                  background: quotaPct >= 90 ? 'var(--coral)' : 'var(--sky)',
+                }}
+              />
+            </div>
+          )}
+          <button
+            className="btn btn-sm"
+            style={{ width: '100%', marginTop: 8 }}
+            onClick={handleLogout}
+          >
+            <LogOut size={13} /> ออกจากระบบ
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace */}
+      <main className="main-area">
+        <header className="topbar">
+          {tab === 'sync' || tab === 'admin' ? (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+              <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{pageTitle}</h1>
+              <button className="btn btn-sm" onClick={toggleTheme}>
+                {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+                {theme === 'light' ? 'โหมดมืด' : 'โหมดสว่าง'}
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="search-wrap">
+                <Search size={14} className="search-icon" />
+                <input
+                  className="input"
+                  placeholder="ค้นหาชื่อไฟล์..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && loadFiles()}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="date"
+                  className="input num"
+                  style={{ width: 136 }}
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                />
+                <span style={{ color: 'var(--ink-muted)', fontSize: 12 }}>ถึง</span>
+                <input
+                  type="date"
+                  className="input num"
+                  style={{ width: 136 }}
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                />
+              </div>
+
+              <select
+                className="select"
+                style={{ width: 165 }}
+                value={sort}
+                onChange={(e) => setSort(e.target.value as typeof sort)}
+              >
+                <option value="created_desc">วันสร้างล่าสุด</option>
+                <option value="created_asc">วันสร้างเก่าสุด</option>
+                <option value="name_asc">ชื่อไฟล์ (ก-ฮ)</option>
+                <option value="size_desc">ขนาดใหญ่สุด</option>
+              </select>
+
+              <div className="segmented">
+                <button
+                  type="button"
+                  className={viewMode === 'grid' ? 'active' : ''}
+                  onClick={() => setViewMode('grid')}
+                >
+                  <LayoutGrid size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={viewMode === 'list' ? 'active' : ''}
+                  onClick={() => setViewMode('list')}
+                >
+                  <List size={14} />
+                </button>
+              </div>
+
+              <button className="btn btn-amber" onClick={() => setShowExport(true)}>
+                <Download size={14} /> โหลด ZIP
+              </button>
+              <button className="btn btn-coral" onClick={() => fileInputRef.current?.click()}>
+                <Upload size={14} /> อัปโหลด
+              </button>
+              <button className="btn btn-sm" onClick={toggleTheme} title="สลับโหมดสี">
+                {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+              </button>
+            </>
+          )}
+        </header>
+
+        <div className="content-wrap">
+          {uploadStatus && <div className="alert alert-ok">{uploadStatus}</div>}
+
+          {tab === 'sync' ? (
+            <SyncGuideView />
+          ) : tab === 'admin' && me.user.role === 'admin' ? (
+            <AdminView />
+          ) : loadingFiles ? (
+            <div style={{ color: 'var(--ink-muted)', padding: 40, textAlign: 'center' }}>
+              กำลังโหลดรายการไฟล์...
+            </div>
+          ) : files.length === 0 ? (
+            <div className="panel" style={{ textAlign: 'center', padding: 44 }}>
+              <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-sticker" />
+              <div style={{ fontWeight: 700, fontSize: 16, marginTop: 12 }}>ยังไม่มีไฟล์ในหมวดนี้เลย!</div>
+              <div style={{ color: 'var(--ink-muted)', fontSize: 13, margin: '4px 0 16px' }}>
+                กดอัปโหลดไฟล์จากเครื่อง หรือเปิด Wi-Fi ซิงค์เพื่อสำรองรูปจากมือถืออัตโนมัติ
+              </div>
+              <button className="btn btn-sky" onClick={() => fileInputRef.current?.click()}>
+                <Upload size={14} /> เลือกไฟล์เพื่ออัปโหลด
+              </button>
+            </div>
+          ) : viewMode === 'list' ? (
+            <div className="panel">
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>ชื่อไฟล์</th>
+                      <th>ประเภท</th>
+                      <th>วัน-เวลาสร้างจริง</th>
+                      <th style={{ textAlign: 'right' }}>ขนาด</th>
+                      <th style={{ textAlign: 'right' }}>จัดการ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {files.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            style={{ border: 'none', padding: 0, cursor: 'pointer', fontWeight: 600 }}
+                            onClick={() => setPreviewItem(item)}
+                          >
+                            {item.name}
+                          </button>
+                        </td>
+                        <td>
+                          <span
+                            className={`cat-tag ${
+                              item.category === 'photo'
+                                ? 'cat-photo'
+                                : item.category === 'video'
+                                ? 'cat-video'
+                                : 'cat-file'
+                            }`}
+                            style={{ position: 'static' }}
+                          >
+                            {item.category === 'photo' ? 'รูป' : item.category === 'video' ? 'วิดีโอ' : 'ไฟล์'}
+                          </span>
+                        </td>
+                        <td className="num" style={{ color: 'var(--ink-secondary)' }}>
+                          {formatDateTime(item.created_ts)}
+                        </td>
+                        <td className="num" style={{ textAlign: 'right' }}>
+                          {formatBytes(item.size_bytes)}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                            <a
+                              className="btn btn-mint btn-sm"
+                              style={{ textDecoration: 'none' }}
+                              href={fileContentUrl(item.id, true)}
+                              download={item.name}
+                            >
+                              <Download size={12} /> โหลด
+                            </a>
+                            <button className="btn btn-danger btn-sm" onClick={() => handleDelete(item)}>
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            groupedFiles.map((group) => (
+              <section key={group.key} className="date-group">
+                <h3 className="date-heading">
+                  <span>{group.label}</span>
+                  <span className="num" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                    {group.items.length} รายการ
+                  </span>
+                </h3>
+                <div className="media-grid">
+                  {group.items.map((item) => (
+                    <div key={item.id} className="file-card">
+                      <div className="file-thumb" onClick={() => setPreviewItem(item)}>
+                        {item.category === 'photo' ? (
+                          <img src={fileContentUrl(item.id)} alt={item.name} loading="lazy" />
+                        ) : item.category === 'video' ? (
+                          <video src={fileContentUrl(item.id)} muted preload="metadata" />
+                        ) : (
+                          <FileText size={36} color="var(--mint)" />
+                        )}
+                        <span
+                          className={`cat-tag ${
+                            item.category === 'photo'
+                              ? 'cat-photo'
+                              : item.category === 'video'
+                              ? 'cat-video'
+                              : 'cat-file'
+                          }`}
+                        >
+                          {item.category === 'photo' ? 'รูป' : item.category === 'video' ? 'วิดีโอ' : 'ไฟล์'}
+                        </span>
+                      </div>
+                      <div className="file-meta">
+                        <div className="file-name" title={item.name}>{item.name}</div>
+                        <div className="file-sub">{formatDateTime(item.created_ts)}</div>
+                        <div className="file-sub">{formatBytes(item.size_bytes)}</div>
+                      </div>
+                      <div className="file-actions">
+                        <a
+                          className="btn btn-sky btn-sm"
+                          style={{ textDecoration: 'none', flex: 1 }}
+                          href={fileContentUrl(item.id, true)}
+                          download={item.name}
+                        >
+                          <Download size={12} /> โหลด
+                        </a>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(item)}>
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </div>
+      </main>
+
+      {/* Mobile Bottom Nav */}
+      <nav className="mobile-nav">
+        <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
+          <Layers size={18} /> ทั้งหมด
+        </button>
+        <button className={tab === 'photo' ? 'active' : ''} onClick={() => setTab('photo')}>
+          <ImageIcon size={18} /> รูป
+        </button>
+        <button className={tab === 'video' ? 'active' : ''} onClick={() => setTab('video')}>
+          <Film size={18} /> วิดีโอ
+        </button>
+        <button className={tab === 'file' ? 'active' : ''} onClick={() => setTab('file')}>
+          <FileText size={18} /> ไฟล์
+        </button>
+        <button className={tab === 'sync' ? 'active' : ''} onClick={() => setTab('sync')}>
+          <Wifi size={18} /> ซิงค์
+        </button>
+        {me.user.role === 'admin' && (
+          <button className={tab === 'admin' ? 'active' : ''} onClick={() => setTab('admin')}>
+            <Shield size={18} /> แอดมิน
+          </button>
+        )}
+      </nav>
+
+      {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+
+      {previewItem && (
+        <div className="modal-backdrop" onClick={() => setPreviewItem(null)}>
+          <div className="lightbox-box" onClick={(e) => e.stopPropagation()}>
+            <div className="panel-header">
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {previewItem.name}
+                </div>
+                <div className="num" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                  สร้างเมื่อ {formatDateTime(previewItem.created_ts)} • {formatBytes(previewItem.size_bytes)}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <a
+                  className="btn btn-sky btn-sm"
+                  style={{ textDecoration: 'none' }}
+                  href={fileContentUrl(previewItem.id, true)}
+                  download={previewItem.name}
+                >
+                  <Download size={13} /> ดาวน์โหลด
+                </a>
+                <button className="btn btn-sm" onClick={() => setPreviewItem(null)}>
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+
+            {previewItem.category === 'photo' ? (
+              <img className="lightbox-media" src={fileContentUrl(previewItem.id)} alt={previewItem.name} />
+            ) : previewItem.category === 'video' ? (
+              <video className="lightbox-media" src={fileContentUrl(previewItem.id)} controls autoPlay />
+            ) : (
+              <div style={{ padding: 48, textAlign: 'center', color: 'var(--ink-muted)' }}>
+                <FileText size={44} style={{ marginBottom: 10 }} />
+                <div>ไฟล์ประเภท <code>{previewItem.mime_type}</code> — กดปุ่มดาวน์โหลดเพื่อเปิดในเครื่อง</div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

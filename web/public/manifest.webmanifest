@@ -1,0 +1,17 @@
+{
+  "name": "XenDrive Cloud",
+  "short_name": "XenDrive",
+  "description": "Personal Cloud Drive powered by Rust + phai-sql",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFDF7",
+  "theme_color": "#38BDF8",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
