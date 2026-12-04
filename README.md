@@ -31,7 +31,7 @@
 
 - **GitHub Repository**: https://github.com/Xenz2207/XenDrive
 - **Vercel Production**: https://web-bay-gamma-53.vercel.app
-- **Cloudflare Pages**: https://master.xendrive-cloud.pages.dev
+- **Cloudflare Pages**: https://xendrive-cloud.pages.dev
 - **Cloudflare Discovery Worker**: https://xendrive-discovery.xenz-wora.workers.dev
 
 > **ทำงานอย่างไร?** เมื่อนำแพ็กเกจตัวติดตั้ง (`XenDrive-Server-Windows-x64.zip`) ไปเปิดรันบนคอมเครื่องใดก็ตามด้วย `install-and-run.bat` ตัวแพ็กเกจจะเปิด `cloudflared.exe` (ที่ฝังมาในแพ็กเกจแล้ว) พร้อมส่ง Heartbeat URL ไปยัง Discovery Worker ทุก 60 วินาที ทำให้หน้าเว็บ Vercel, Cloudflare Pages และ iPhone PWA เชื่อมต่อกับคอมเครื่องที่รันแพ็กเกจอยู่ได้เสมอโดยอัตโนมัติ!
