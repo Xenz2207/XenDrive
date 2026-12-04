@@ -131,7 +131,10 @@ public class MediaSyncEngine {
     private static Set<String> checkExistingHashes(String baseUrl, String token, List<String> hashes) {
         Set<String> set = new HashSet<>();
         try {
-            URL url = new URL(baseUrl + "/api/sync/check-hashes");
+            String endpoint = baseUrl.contains("workers.dev")
+                    ? (baseUrl + "/sync/check-hashes")
+                    : (baseUrl + "/api/sync/check-hashes");
+            URL url = new URL(endpoint);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
@@ -165,7 +168,10 @@ public class MediaSyncEngine {
     private static boolean uploadItem(ContentResolver cr, String baseUrl, String token, MediaItem item) {
         try (InputStream is = cr.openInputStream(item.uri)) {
             if (is == null) return false;
-            URL url = new URL(baseUrl + "/api/ios/upload");
+            String endpoint = baseUrl.contains("workers.dev")
+                    ? (baseUrl + "/sync/upload")
+                    : (baseUrl + "/api/ios/upload");
+            URL url = new URL(endpoint);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);

@@ -63,6 +63,7 @@ export interface AdminOverview {
 export interface ActiveNodeInfo {
   online: boolean;
   server_url: string | null;
+  node_id?: string;
   hostname?: string;
   lan_ip?: string | null;
   age_seconds?: number;
@@ -72,14 +73,43 @@ export interface ActiveNodeInfo {
 export const DISCOVERY_URL = (import.meta.env.VITE_DISCOVERY_URL || '').replace(/\/+$/, '');
 
 const SERVER_URL_KEY = 'xendrive_server_url';
+const SELECTED_NODE_KEY = 'xendrive_selected_node';
 const TOKEN_KEY = 'xendrive_jwt';
 
 let discoveredServerUrl: string | null = null;
+let availableNodes: ActiveNodeInfo[] = [];
 let cachedNodeInfo: ActiveNodeInfo = {
   online: false,
   server_url: null,
   mode: 'local',
 };
+
+export function getAvailableNodes(): ActiveNodeInfo[] {
+  return availableNodes;
+}
+
+export function getSelectedNodeId(): string | null {
+  return localStorage.getItem(SELECTED_NODE_KEY);
+}
+
+export function selectNode(nodeId: string | null) {
+  if (!nodeId) localStorage.removeItem(SELECTED_NODE_KEY);
+  else localStorage.setItem(SELECTED_NODE_KEY, nodeId);
+  localStorage.removeItem(SERVER_URL_KEY);
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+export function getPermanentSyncBaseUrl(): string {
+  return DISCOVERY_URL || getEffectiveServerUrl();
+}
+
+export function getPermanentSyncUploadUrl(token: string, pinNodeId?: string | null): string {
+  if (DISCOVERY_URL) {
+    const base = `${DISCOVERY_URL}/sync/upload?key=${encodeURIComponent(token)}`;
+    return pinNodeId ? `${base}&node=${encodeURIComponent(pinNodeId)}` : base;
+  }
+  return `${getEffectiveServerUrl()}/api/ios/upload?key=${encodeURIComponent(token)}`;
+}
 
 export function isLocalHostOrigin(): boolean {
   const h = window.location.hostname;
@@ -119,12 +149,18 @@ export function clearManualServerOverride() {
 }
 
 export async function discoverActiveServer(): Promise<ActiveNodeInfo> {
-  // 1. Check ?server=https://... query param
+  // 1. Check ?server=https://... or ?node=<id> query params
   const urlObj = new URL(window.location.href);
   const qpServer = urlObj.searchParams.get('server');
+  const qpNode = urlObj.searchParams.get('node');
   if (qpServer && qpServer.trim()) {
     setServerUrl(qpServer);
     urlObj.searchParams.delete('server');
+    window.history.replaceState({}, '', urlObj.toString());
+  }
+  if (qpNode && qpNode.trim()) {
+    localStorage.setItem(SELECTED_NODE_KEY, qpNode.trim());
+    urlObj.searchParams.delete('node');
     window.history.replaceState({}, '', urlObj.toString());
   }
 
@@ -142,6 +178,7 @@ export async function discoverActiveServer(): Promise<ActiveNodeInfo> {
   // 3. Local or LAN direct access
   if (isLocalHostOrigin()) {
     discoveredServerUrl = null;
+    availableNodes = [];
     cachedNodeInfo = {
       online: true,
       server_url: window.location.origin,
@@ -151,28 +188,43 @@ export async function discoverActiveServer(): Promise<ActiveNodeInfo> {
     return cachedNodeInfo;
   }
 
-  // 4. Remote (Vercel / Cloudflare Pages / PWA): query Discovery Worker
+  // 4. Remote (Vercel / Cloudflare Pages / PWA): query Multi-Server Registry
   if (DISCOVERY_URL) {
     try {
-      const res = await fetch(`${DISCOVERY_URL}/active`, { cache: 'no-store' });
+      const res = await fetch(`${DISCOVERY_URL}/nodes`, { cache: 'no-store' });
       if (res.ok) {
         const data = (await res.json()) as {
-          online?: boolean;
-          server_url?: string | null;
-          hostname?: string;
-          lan_ip?: string | null;
-          age_seconds?: number;
+          nodes?: Array<{
+            node_id?: string;
+            online?: boolean;
+            server_url?: string | null;
+            hostname?: string;
+            lan_ip?: string | null;
+            age_seconds?: number;
+          }>;
         };
-        if (data.online && data.server_url) {
-          discoveredServerUrl = data.server_url.replace(/\/+$/, '');
-          cachedNodeInfo = {
-            online: true,
-            server_url: discoveredServerUrl,
-            hostname: data.hostname || 'XenDrive PC',
-            lan_ip: data.lan_ip,
-            age_seconds: data.age_seconds,
-            mode: 'discovered',
-          };
+        const rawList = data.nodes || [];
+        availableNodes = rawList
+          .filter((n) => Boolean(n.server_url))
+          .map((n) => ({
+            node_id: n.node_id,
+            online: Boolean(n.online),
+            server_url: (n.server_url || '').replace(/\/+$/, ''),
+            hostname: n.hostname || n.node_id || 'XenDrive PC',
+            lan_ip: n.lan_ip,
+            age_seconds: n.age_seconds,
+            mode: (n.online ? 'discovered' : 'offline') as ActiveNodeInfo['mode'],
+          }));
+
+        const preferredId = getSelectedNodeId();
+        const picked =
+          (preferredId && availableNodes.find((n) => n.node_id === preferredId && n.online)) ||
+          availableNodes.find((n) => n.online) ||
+          null;
+
+        if (picked && picked.server_url) {
+          discoveredServerUrl = picked.server_url;
+          cachedNodeInfo = picked;
           return cachedNodeInfo;
         }
       }

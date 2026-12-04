@@ -10,6 +10,9 @@ $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
 $discoveryUrl = $cfg.discovery_url.TrimEnd('/')
 $secret = $cfg.cluster_secret
 $port = if ($cfg.port) { [int]$cfg.port } else { 8080 }
+$nodeIdRaw = if ($cfg.node_id) { $cfg.node_id } else { $env:COMPUTERNAME }
+$nodeId = ($nodeIdRaw.ToLower() -replace '[^a-z0-9-]+', '-').Trim('-')
+if ([string]::IsNullOrWhiteSpace($nodeId)) { $nodeId = "xendrive-pc" }
 
 $cloudflaredExe = Join-Path $baseDir "cloudflared.exe"
 if (!(Test-Path $cloudflaredExe)) {
@@ -33,6 +36,7 @@ function Get-LanIp {
 
 function Register-Node($url) {
     $body = @{
+        node_id    = $nodeId
         server_url = $url
         hostname   = $env:COMPUTERNAME
         lan_ip     = (Get-LanIp)
@@ -68,6 +72,7 @@ while ($true) {
     }
 
     if ($tunnelUrl) {
+        Write-Host "[Tunnel] Node ID         : $nodeId"
         Write-Host "[Tunnel] Live Public URL : $tunnelUrl"
         if (Register-Node $tunnelUrl) {
             Write-Host "[Tunnel] Registered to Discovery ($discoveryUrl) -> Vercel/Cloudflare auto-connected!"

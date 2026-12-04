@@ -29,8 +29,10 @@ import {
   formatBytes,
   formatDateHeading,
   formatDateTime,
+  getAvailableNodes,
   getToken,
   MeResponse,
+  selectNode,
   setServerUrl,
   setToken,
   uploadFileChunked,
@@ -61,6 +63,7 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
   const [bootState, setBootState] = useState<'loading' | 'offline' | 'setup' | 'login' | 'ready'>('loading');
   const [nodeInfo, setNodeInfo] = useState<ActiveNodeInfo | null>(null);
+  const [nodes, setNodes] = useState<ActiveNodeInfo[]>([]);
   const [manualUrl, setManualUrl] = useState('');
   const [me, setMe] = useState<MeResponse | null>(null);
   const [tab, setTab] = useState<Tab>('all');
@@ -80,6 +83,7 @@ export function App() {
     setBootState('loading');
     const info = await discoverActiveServer();
     setNodeInfo(info);
+    setNodes(getAvailableNodes());
     if (!info.online) {
       setBootState('offline');
       return;
@@ -268,8 +272,24 @@ export function App() {
     return <SetupWizard theme={theme} onToggleTheme={toggleTheme} onComplete={onAuthSuccess} />;
   }
 
+  const handleSwitchNode = (nodeId: string) => {
+    selectNode(nodeId);
+    setMe(null);
+    boot();
+  };
+
   if (bootState === 'login' || !me) {
-    return <LoginView theme={theme} onToggleTheme={toggleTheme} nodeInfo={nodeInfo} onLogin={onAuthSuccess} onServerChange={boot} />;
+    return (
+      <LoginView
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        nodeInfo={nodeInfo}
+        nodes={nodes}
+        onSelectNode={handleSwitchNode}
+        onLogin={onAuthSuccess}
+        onServerChange={boot}
+      />
+    );
   }
 
   const quotaPct =
@@ -302,10 +322,27 @@ export function App() {
           </button>
         </div>
 
-        <div className="node-pill">
-          <span className="status-dot status-ok" style={{ marginRight: 0 }} />
-          <span>{nodeInfo?.hostname || 'Local Server'}</span>
-        </div>
+        {nodes.length > 1 ? (
+          <select
+            className="select"
+            style={{ height: 30, fontSize: 12 }}
+            value={nodeInfo?.node_id || ''}
+            onChange={(e) => handleSwitchNode(e.target.value)}
+            title="เลือกเครื่องเซิร์ฟเวอร์"
+          >
+            {nodes.map((n) => (
+              <option key={n.node_id || n.hostname} value={n.node_id || ''}>
+                {n.online ? '● ' : '○ '}
+                {n.hostname || n.node_id}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <div className="node-pill">
+            <span className="status-dot status-ok" style={{ marginRight: 0 }} />
+            <span>{nodeInfo?.hostname || 'Local Server'}</span>
+          </div>
+        )}
 
         <button
           className="btn btn-sky"

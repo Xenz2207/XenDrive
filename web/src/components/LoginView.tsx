@@ -6,11 +6,13 @@ interface Props {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   nodeInfo: ActiveNodeInfo | null;
+  nodes: ActiveNodeInfo[];
+  onSelectNode: (nodeId: string) => void;
   onLogin: (user: User) => void;
   onServerChange: () => void;
 }
 
-export function LoginView({ theme, onToggleTheme, nodeInfo, onLogin, onServerChange }: Props) {
+export function LoginView({ theme, onToggleTheme, nodeInfo, nodes, onSelectNode, onLogin, onServerChange }: Props) {
   const [serverInput, setServerInput] = useState(getServerUrl());
   const [showServer, setShowServer] = useState(false);
   const [username, setUsername] = useState('');
@@ -73,6 +75,25 @@ export function LoginView({ theme, onToggleTheme, nodeInfo, onLogin, onServerCha
         {error && <div className="alert alert-err">{error}</div>}
 
         <form onSubmit={handleSubmit} className="form-grid">
+          {nodes.length > 0 && (
+            <div className="field">
+              <label>เครื่องเซิร์ฟเวอร์ที่เชื่อมต่อ ({nodes.filter((n) => n.online).length} เครื่องออนไลน์)</label>
+              <select
+                className="select"
+                value={nodeInfo?.node_id || ''}
+                onChange={(e) => onSelectNode(e.target.value)}
+              >
+                {nodes.map((n) => (
+                  <option key={n.node_id || n.hostname} value={n.node_id || ''}>
+                    {n.online ? '● ออนไลน์ — ' : '○ ออฟไลน์ — '}
+                    {n.hostname || n.node_id}
+                    {n.lan_ip ? ` (${n.lan_ip})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="field">
             <label>ชื่อผู้ใช้</label>
             <input

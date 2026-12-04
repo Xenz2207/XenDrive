@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Copy, Check, Trash2, KeyRound } from 'lucide-react';
-import { apiFetch, getServerUrl, SyncToken } from '../api';
+import {
+  apiFetch,
+  DISCOVERY_URL,
+  getActiveNodeInfo,
+  getPermanentSyncBaseUrl,
+  getPermanentSyncUploadUrl,
+  SyncToken,
+} from '../api';
 
 declare global {
   interface Window {
@@ -22,6 +29,7 @@ export function SyncGuideView() {
     Boolean(window.XenDriveAndroid?.isAutoSyncEnabled?.())
   );
   const [msg, setMsg] = useState('');
+  const [pinToNode, setPinToNode] = useState(false);
 
   const loadTokens = () => {
     apiFetch<{ tokens: SyncToken[] }>('/api/sync/tokens')
@@ -33,10 +41,9 @@ export function SyncGuideView() {
     loadTokens();
   }, []);
 
-  const baseUrl = getServerUrl() || window.location.origin;
-  const iosUploadUrl = newToken
-    ? `${baseUrl}/api/ios/upload?key=${encodeURIComponent(newToken)}`
-    : `${baseUrl}/api/ios/upload?key=YOUR_SYNC_KEY`;
+  const nodeInfo = getActiveNodeInfo();
+  const pinnedNodeId = pinToNode ? nodeInfo.node_id : null;
+  const iosUploadUrl = getPermanentSyncUploadUrl(newToken || 'YOUR_SYNC_KEY', pinnedNodeId);
 
   const handleCreate = async () => {
     const res = await apiFetch<{ token: string }>('/api/sync/tokens', {
@@ -45,7 +52,7 @@ export function SyncGuideView() {
     });
     setNewToken(res.token);
     if (window.XenDriveAndroid) {
-      window.XenDriveAndroid.configureSync(baseUrl, res.token);
+      window.XenDriveAndroid.configureSync(getPermanentSyncBaseUrl(), res.token);
     }
     loadTokens();
   };
@@ -107,9 +114,22 @@ export function SyncGuideView() {
             </button>
           </div>
 
+          {DISCOVERY_URL && nodeInfo.node_id && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--ink-secondary)', marginBottom: 10, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={pinToNode}
+                onChange={(e) => setPinToNode(e.target.checked)}
+              />
+              เจาะจงส่งเฉพาะเครื่องนี้ ({nodeInfo.hostname || nodeInfo.node_id}) แทนการส่งเข้าเครื่องที่ออนไลน์อัตโนมัติ
+            </label>
+          )}
+
           {newToken && (
             <div className="alert alert-ok" style={{ display: 'grid', gap: 8 }}>
-              <div style={{ fontWeight: 600 }}>สร้าง Sync URL สำเร็จ — คัดลอกไปใช้งานได้ทันที:</div>
+              <div style={{ fontWeight: 700 }}>
+                Permanent Sync URL (URL ถาวรตลอดกาล — ไม่ต้องแก้ iPhone Shortcuts ใหม่แม้รีสตาร์ทหรือย้ายเครื่อง):
+              </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input className="input" readOnly value={iosUploadUrl} />
                 <button className="btn btn-primary" onClick={copyUrl}>
