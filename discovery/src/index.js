@@ -6,6 +6,9 @@ const CORS_HEADERS = {
   'Access-Control-Expose-Headers': 'X-XenDrive-Node',
 };
 
+const REGISTRY_KEY = 'nodes_registry';
+const probeCache = new Map();
+
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -30,62 +33,66 @@ function checkClusterSecret(request, env) {
   return provided === env.CLUSTER_SECRET;
 }
 
-async function listAllNodes(env) {
-  const list = await env.XENDRIVE_NODES.list({ prefix: 'node:' });
-  const now = Date.now();
-  const nodes = (
-    await Promise.all(
-      list.keys.map(async (k) => {
-        const raw = await env.XENDRIVE_NODES.get(k.name);
-        if (!raw) return null;
-        try {
-          const data = JSON.parse(raw);
-          const ageSec = Math.floor((now - (data.updated_at || 0)) / 1000);
-          return {
-            ...data,
-            age_seconds: ageSec,
-            online: ageSec < 180,
-          };
-        } catch {
-          return null;
-        }
-      })
-    )
-  ).filter(Boolean);
-
-  if (nodes.length === 0) {
-    const legacy = await env.XENDRIVE_NODES.get('active_node');
-    if (legacy) {
-      try {
-        const data = JSON.parse(legacy);
-        const ageSec = Math.floor((now - (data.updated_at || 0)) / 1000);
-        nodes.push({
-          node_id: sanitizeNodeId(data.hostname || 'xendrive-pc'),
-          ...data,
-          age_seconds: ageSec,
-          online: ageSec < 180,
-        });
-      } catch {
-        // ignore invalid legacy entry
-      }
-    }
+async function readRegistry(env) {
+  const raw = await env.XENDRIVE_NODES.get(REGISTRY_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
   }
+}
 
-  nodes.sort((a, b) => {
+async function probeOnline(serverUrl) {
+  const now = Date.now();
+  const cached = probeCache.get(serverUrl);
+  if (cached && now - cached.checkedAt < 20_000) {
+    return cached.online;
+  }
+  let online = false;
+  try {
+    const res = await fetch(`${serverUrl}/api/health`, {
+      signal: AbortSignal.timeout(2500),
+    });
+    online = res.ok;
+  } catch {
+    online = false;
+  }
+  probeCache.set(serverUrl, { online, checkedAt: now });
+  return online;
+}
+
+async function listAllNodesWithLiveProbe(env) {
+  const reg = await readRegistry(env);
+  const now = Date.now();
+  const entries = Object.values(reg).filter((n) => n && n.server_url);
+
+  const probed = await Promise.all(
+    entries.map(async (n) => {
+      const online = await probeOnline(n.server_url);
+      const ageSec = Math.floor((now - (n.updated_at || 0)) / 1000);
+      return {
+        ...n,
+        age_seconds: ageSec,
+        online,
+      };
+    })
+  );
+
+  probed.sort((a, b) => {
     if (a.online !== b.online) return a.online ? -1 : 1;
     return (b.updated_at || 0) - (a.updated_at || 0);
   });
-  return nodes;
+  return probed;
 }
 
 async function resolveTargetNode(env, url) {
   const requested = url.searchParams.get('node');
-  const nodes = await listAllNodes(env);
+  const nodes = await listAllNodesWithLiveProbe(env);
   if (requested) {
     const id = sanitizeNodeId(requested);
-    const match = nodes.find((n) => n.node_id === id && n.online);
-    if (match) return match;
-    return null;
+    return nodes.find((n) => n.node_id === id && n.online) || null;
   }
   return nodes.find((n) => n.online) || null;
 }
@@ -127,17 +134,17 @@ export default {
       return json({
         ok: true,
         service: 'xendrive-discovery',
-        features: ['multi-server', 'permanent-sync-proxy'],
+        features: ['multi-server', 'permanent-sync-proxy', 'zero-spam-kv'],
       });
     }
 
     if (url.pathname === '/nodes' && request.method === 'GET') {
-      const nodes = await listAllNodes(env);
+      const nodes = await listAllNodesWithLiveProbe(env);
       return json({ nodes });
     }
 
     if (url.pathname === '/active' && request.method === 'GET') {
-      const nodes = await listAllNodes(env);
+      const nodes = await listAllNodesWithLiveProbe(env);
       const requested = url.searchParams.get('node');
       const picked = requested
         ? nodes.find((n) => n.node_id === sanitizeNodeId(requested)) || null
@@ -160,20 +167,35 @@ export default {
 
       const hostname = String(body.hostname || 'XenDrive-PC').slice(0, 64);
       const nodeId = sanitizeNodeId(body.node_id || hostname);
+      const cleanUrl = body.server_url.replace(/\/+$/, '');
+      const lanIp = body.lan_ip ? String(body.lan_ip).slice(0, 64) : null;
+      const port = Number(body.port || 8080);
+
+      const reg = await readRegistry(env);
+      const existing = reg[nodeId];
+      if (
+        existing &&
+        existing.server_url === cleanUrl &&
+        existing.hostname === hostname &&
+        existing.lan_ip === lanIp &&
+        existing.port === port
+      ) {
+        probeCache.set(cleanUrl, { online: true, checkedAt: Date.now() });
+        return json({ ok: true, skipped_kv_write: true, ...existing });
+      }
+
       const record = {
         node_id: nodeId,
-        server_url: body.server_url.replace(/\/+$/, ''),
+        server_url: cleanUrl,
         hostname,
-        lan_ip: body.lan_ip ? String(body.lan_ip).slice(0, 64) : null,
-        port: Number(body.port || 8080),
+        lan_ip: lanIp,
+        port,
         updated_at: Date.now(),
       };
-
-      await env.XENDRIVE_NODES.put(`node:${nodeId}`, JSON.stringify(record), {
-        expirationTtl: 600,
-      });
-      await env.XENDRIVE_NODES.put('active_node', JSON.stringify(record));
-      return json({ ok: true, ...record });
+      reg[nodeId] = record;
+      await env.XENDRIVE_NODES.put(REGISTRY_KEY, JSON.stringify(reg));
+      probeCache.set(cleanUrl, { online: true, checkedAt: Date.now() });
+      return json({ ok: true, skipped_kv_write: false, ...record });
     }
 
     if (url.pathname.startsWith('/nodes/') && request.method === 'DELETE') {
@@ -181,7 +203,9 @@ export default {
         return json({ error: 'Unauthorized cluster secret' }, 401);
       }
       const nodeId = sanitizeNodeId(url.pathname.slice('/nodes/'.length));
-      await env.XENDRIVE_NODES.delete(`node:${nodeId}`);
+      const reg = await readRegistry(env);
+      delete reg[nodeId];
+      await env.XENDRIVE_NODES.put(REGISTRY_KEY, JSON.stringify(reg));
       return json({ ok: true, deleted: nodeId });
     }
 

@@ -1,6 +1,6 @@
 use crate::db::{val_i64, val_str};
 use crate::media::{categorize_file, detect_mime, extract_true_created_at};
-use crate::state::{check_user_quota, ApiError, AppState, AuthUser, UploadSession};
+use crate::state::{check_user_quota, ApiError, AppState, AuthUser, SyncOrAuthUser, UploadSession};
 use crate::storage::{commit_blob, hash_file_sha256, write_bytes_to_temp};
 use axum::{
     body::Bytes,
@@ -28,7 +28,7 @@ pub struct InitUploadReq {
 
 pub async fn init_upload(
     State(state): State<AppState>,
-    user: AuthUser,
+    SyncOrAuthUser(user): SyncOrAuthUser,
     Json(req): Json<InitUploadReq>,
 ) -> Result<Json<JsonValue>, ApiError> {
     let name = req.name.trim().to_string();
@@ -70,7 +70,7 @@ pub async fn init_upload(
 
 pub async fn upload_chunk(
     State(state): State<AppState>,
-    user: AuthUser,
+    SyncOrAuthUser(user): SyncOrAuthUser,
     Path(upload_id): Path<String>,
     body: Bytes,
 ) -> Result<Json<JsonValue>, ApiError> {
@@ -102,7 +102,7 @@ pub async fn upload_chunk(
 
 pub async fn complete_upload(
     State(state): State<AppState>,
-    user: AuthUser,
+    SyncOrAuthUser(user): SyncOrAuthUser,
     Path(upload_id): Path<String>,
 ) -> Result<Json<JsonValue>, ApiError> {
     let sess = {

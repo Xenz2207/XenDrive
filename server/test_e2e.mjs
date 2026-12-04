@@ -228,6 +228,26 @@ try {
   });
   assert.deepEqual(chk.body.existing, [ios1.body.file.sha256]);
 
+  // Verify chunked upload via X-Sync-Token (for Android >100 MB video sync)
+  const syncChunkInit = await req('/api/uploads/init', {
+    method: 'POST',
+    headers: { 'X-Sync-Token': syncKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'android-4k.mp4', size_bytes: 12, source: 'android-wifi' }),
+  });
+  assert.equal(syncChunkInit.status, 200);
+  const syncChunkPut = await req(`/api/uploads/${syncChunkInit.body.upload_id}/chunk`, {
+    method: 'PUT',
+    headers: { 'X-Sync-Token': syncKey, 'Content-Type': 'application/octet-stream' },
+    body: Buffer.from('0123456789ab'),
+  });
+  assert.equal(syncChunkPut.status, 200);
+  const syncChunkDone = await req(`/api/uploads/${syncChunkInit.body.upload_id}/complete`, {
+    method: 'POST',
+    headers: { 'X-Sync-Token': syncKey },
+  });
+  assert.equal(syncChunkDone.status, 200);
+  assert.equal(syncChunkDone.body.file.category, 'video');
+
   await req(`/api/sync/tokens/${syncId}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${aliceToken}` },

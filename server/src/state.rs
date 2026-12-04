@@ -159,6 +159,23 @@ impl FromRequestParts<AppState> for AdminUser {
     }
 }
 
+/// Accepts either a Web JWT Bearer token OR a device Sync Key (`X-Sync-Token` / `?key=`).
+#[derive(Debug, Clone)]
+pub struct SyncOrAuthUser(pub AuthUser);
+
+impl FromRequestParts<AppState> for SyncOrAuthUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        resolve_sync_or_jwt_user(parts, state)
+            .await
+            .map(SyncOrAuthUser)
+    }
+}
+
 /// Resolve user from either JWT Bearer token OR Sync API Key (`X-Sync-Token` header or `?key=`).
 pub async fn resolve_sync_or_jwt_user(
     parts: &Parts,

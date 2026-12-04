@@ -4,6 +4,7 @@ import {
   apiFetch,
   DISCOVERY_URL,
   getActiveNodeInfo,
+  getEffectiveServerUrl,
   getPermanentSyncBaseUrl,
   getPermanentSyncUploadUrl,
   SyncToken,
@@ -21,6 +22,11 @@ declare global {
 }
 
 export function SyncGuideView() {
+  const nodeInfo = getActiveNodeInfo();
+  const defaultDirect = nodeInfo.lan_ip
+    ? `http://${nodeInfo.lan_ip}:8080`
+    : getEffectiveServerUrl();
+
   const [tokens, setTokens] = useState<SyncToken[]>([]);
   const [label, setLabel] = useState('iPhone / Android Wi-Fi Sync');
   const [newToken, setNewToken] = useState<string | null>(null);
@@ -30,6 +36,8 @@ export function SyncGuideView() {
   );
   const [msg, setMsg] = useState('');
   const [pinToNode, setPinToNode] = useState(false);
+  const [syncMode, setSyncMode] = useState<'cloud' | 'direct'>('cloud');
+  const [directHost, setDirectHost] = useState(defaultDirect);
 
   const loadTokens = () => {
     apiFetch<{ tokens: SyncToken[] }>('/api/sync/tokens')
@@ -41,9 +49,14 @@ export function SyncGuideView() {
     loadTokens();
   }, []);
 
-  const nodeInfo = getActiveNodeInfo();
   const pinnedNodeId = pinToNode ? nodeInfo.node_id : null;
-  const iosUploadUrl = getPermanentSyncUploadUrl(newToken || 'YOUR_SYNC_KEY', pinnedNodeId);
+  const activeKey = newToken || 'YOUR_SYNC_KEY';
+  const cleanDirectHost = directHost.trim().replace(/\/+$/, '') || defaultDirect;
+
+  const iosUploadUrl =
+    syncMode === 'cloud'
+      ? getPermanentSyncUploadUrl(activeKey, pinnedNodeId)
+      : `${cleanDirectHost}/api/ios/upload?key=${encodeURIComponent(activeKey)}`;
 
   const handleCreate = async () => {
     const res = await apiFetch<{ token: string }>('/api/sync/tokens', {
@@ -85,7 +98,7 @@ export function SyncGuideView() {
           <div>
             <div style={{ fontWeight: 700, fontSize: 15 }}>สำรองรูปและวิดีโออัตโนมัติเมื่อต่อ Wi-Fi</div>
             <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-              รองรับทั้ง Android APK และ iPhone Shortcuts พร้อมกันไฟล์ซ้ำด้วย SHA-256
+              Android ซิงค์แบบ Chunked 4 MB (ไม่จำกัดขนาดวิดีโอ) • iPhone เลือกได้ทั้งโหมด Cloud ถาวร และ LAN/Tailscale ตรง
             </div>
           </div>
         </div>
@@ -97,11 +110,7 @@ export function SyncGuideView() {
           <h2 className="panel-title">กุญแจซิงค์อุปกรณ์ (Sync Keys)</h2>
         </div>
         <div className="panel-body">
-          <p style={{ color: 'var(--ink-muted)', fontSize: 13, marginTop: 0 }}>
-            ใช้ผูกกับ Android APK หรือ iPhone Shortcuts ระบบจะอ่านวัน-เวลาถ่ายจริง (EXIF/MOV) และข้ามไฟล์ซ้ำด้วย SHA-256 อัตโนมัติ
-          </p>
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
             <input
               className="input"
               style={{ maxWidth: 300 }}
@@ -114,21 +123,56 @@ export function SyncGuideView() {
             </button>
           </div>
 
-          {DISCOVERY_URL && nodeInfo.node_id && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--ink-secondary)', marginBottom: 10, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={pinToNode}
-                onChange={(e) => setPinToNode(e.target.checked)}
-              />
-              เจาะจงส่งเฉพาะเครื่องนี้ ({nodeInfo.hostname || nodeInfo.node_id}) แทนการส่งเข้าเครื่องที่ออนไลน์อัตโนมัติ
-            </label>
-          )}
+          {/* Dual URL Mode Selector */}
+          <div style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
+            <div className="segmented" style={{ width: 'fit-content' }}>
+              <button
+                type="button"
+                className={syncMode === 'cloud' ? 'active' : ''}
+                onClick={() => setSyncMode('cloud')}
+              >
+                Cloud ถาวร (ทุกที่ • ≤ 100 MB)
+              </button>
+              <button
+                type="button"
+                className={syncMode === 'direct' ? 'active' : ''}
+                onClick={() => setSyncMode('direct')}
+              >
+                LAN / Tailscale ตรง (&gt; 100 MB ไม่จำกัด)
+              </button>
+            </div>
+
+            {syncMode === 'cloud' && DISCOVERY_URL && nodeInfo.node_id && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--ink-secondary)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={pinToNode}
+                  onChange={(e) => setPinToNode(e.target.checked)}
+                />
+                เจาะจงส่งเฉพาะเครื่องนี้ ({nodeInfo.hostname || nodeInfo.node_id}) แทนการส่งเข้าเครื่องที่ออนไลน์อัตโนมัติ
+              </label>
+            )}
+
+            {syncMode === 'direct' && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>ที่อยู่เซิร์ฟเวอร์ตรง:</span>
+                <input
+                  className="input"
+                  style={{ maxWidth: 320 }}
+                  value={directHost}
+                  onChange={(e) => setDirectHost(e.target.value)}
+                  placeholder="http://192.168.1.113:8080 หรือ http://xenz-desk:8080"
+                />
+              </div>
+            )}
+          </div>
 
           {newToken && (
             <div className="alert alert-ok" style={{ display: 'grid', gap: 8 }}>
               <div style={{ fontWeight: 700 }}>
-                Permanent Sync URL (URL ถาวรตลอดกาล — ไม่ต้องแก้ iPhone Shortcuts ใหม่แม้รีสตาร์ทหรือย้ายเครื่อง):
+                {syncMode === 'cloud'
+                  ? 'Permanent Cloud Sync URL (URL ถาวรตลอดกาล — ไม่ต้องแก้ Shortcuts ใหม่แม้รีสตาร์ท/ย้ายเครื่อง):'
+                  : 'Direct LAN / Tailscale URL (ส่งไฟล์ใหญ่เกิน 100 MB และวิดีโอ 4K ได้ไม่จำกัดขนาด):'}
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input className="input" readOnly value={iosUploadUrl} />
@@ -176,7 +220,7 @@ export function SyncGuideView() {
       {/* Android APK */}
       <div className="panel">
         <div className="panel-header">
-          <h2 className="panel-title">Android APK — สำรองอัตโนมัติเมื่อต่อ Wi-Fi</h2>
+          <h2 className="panel-title">Android APK — สำรองอัตโนมัติแบบ Chunked 4 MB (ไม่จำกัดขนาด)</h2>
         </div>
         <div className="panel-body">
           {msg && <div className="alert alert-ok">{msg}</div>}
@@ -202,7 +246,8 @@ export function SyncGuideView() {
             </div>
           ) : (
             <p style={{ color: 'var(--ink-secondary)', fontSize: 13, margin: 0 }}>
-              ติดตั้ง <code>XenDrive.apk</code> ลงมือถือ Android แล้วเข้าสู่ระบบเพื่อเปิดสวิตช์ซิงค์ Wi-Fi พื้นหลัง (ใช้ Android <code>JobScheduler</code> อัปโหลดเฉพาะเครือข่าย Wi-Fi Unmetered)
+              ติดตั้ง <code>XenDrive.apk</code> ลงมือถือ Android แล้วเข้าสู่ระบบเพื่อเปิดสวิตช์ซิงค์ Wi-Fi พื้นหลัง
+              แอปจะถาม URL เซิร์ฟเวอร์ล่าสุดจาก Discovery แล้วหั่นไฟล์ส่งทีละ 4 MB จึงซิงค์วิดีโอขนาดเกิน 100 MB – หลาย GB ได้โดยไม่ติดลิมิต Cloudflare
             </p>
           )}
         </div>
@@ -219,7 +264,7 @@ export function SyncGuideView() {
               <strong>เพิ่มแอปลงหน้าจอโฮม (PWA):</strong> เปิดลิงก์เว็บนี้ด้วย <strong>Safari</strong> → แตะ <strong>แชร์ (Share)</strong> → เลือก <strong>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</strong>
             </li>
             <li>
-              <strong>สร้าง Sync URL:</strong> กดปุ่ม <strong>สร้าง Sync Key ใหม่</strong> ด้านบน แล้วกด <strong>คัดลอก URL</strong>
+              <strong>สร้าง Sync URL:</strong> กด <strong>สร้าง Sync Key ใหม่</strong> ด้านบน (เลือกโหมด <em>Cloud ถาวร</em> สำหรับรูป/คลิปทั่วไป ≤100 MB หรือโหมด <em>LAN / Tailscale ตรง</em> สำหรับวิดีโอเกิน 100 MB) แล้วกด <strong>คัดลอก URL</strong>
             </li>
             <li>
               <strong>สร้าง Automation เมื่อต่อ Wi-Fi:</strong> เปิดแอป <strong>คำสั่งลัด (Shortcuts)</strong> → แท็บ <strong>การทำงานอัตโนมัติ (Automation)</strong> → กด <strong>+</strong> → เลือก <strong>Wi-Fi</strong> → เลือกชื่อ Wi-Fi → ตั้งเป็น <strong>ทำงานทันที (Run Immediately)</strong> → สร้างการทำงานว่างเปล่าใหม่
@@ -233,7 +278,7 @@ export function SyncGuideView() {
               </ul>
             </li>
             <li>
-              เสร็จสิ้น ทุกครั้งที่ iPhone ต่อ Wi-Fi ที่เลือกไว้ รูปและวิดีโอใหม่จะถูกสำรองขึ้นเซิร์ฟเวอร์อัตโนมัติโดยไม่ซ้ำไฟล์เดิม
+              <strong>เคล็ดลับวิดีโอใหญ่เกิน 100 MB:</strong> หากใช้โหมด Cloud ถาวร แนะนำให้อัปโหลดคลิป 4K ยาว ๆ ผ่านไอคอนหน้าจอโฮม (PWA) ซึ่งใช้ระบบหั่นไฟล์ 4 MB อัปโหลดได้ไม่จำกัดขนาด หรือติดตั้ง <strong>Tailscale</strong> แล้วใช้โหมด URL ตรงใน Shortcuts ครับ
             </li>
           </ol>
         </div>

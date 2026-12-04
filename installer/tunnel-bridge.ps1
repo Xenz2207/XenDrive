@@ -75,13 +75,10 @@ while ($true) {
         Write-Host "[Tunnel] Node ID         : $nodeId"
         Write-Host "[Tunnel] Live Public URL : $tunnelUrl"
         if (Register-Node $tunnelUrl) {
-            Write-Host "[Tunnel] Registered to Discovery ($discoveryUrl) -> Vercel/Cloudflare auto-connected!"
+            Write-Host "[Tunnel] Registered to Discovery ($discoveryUrl) (event-driven, zero KV spam)"
         }
         while (!$proc.HasExited) {
-            Start-Sleep -Seconds 60
-            if (!$proc.HasExited) {
-                [void](Register-Node $tunnelUrl)
-            }
+            Start-Sleep -Seconds 15
         }
     }
 
