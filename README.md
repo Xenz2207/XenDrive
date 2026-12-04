@@ -27,7 +27,18 @@
 
 ---
 
-## 2. การ Deploy Frontend (Vercel / Cloudflare Pages / PWA / APK)
+## 2. ลิงก์ออนไลน์ที่ Deploy แล้ว & ระบบเชื่อมต่ออัตโนมัติ (Auto-Discovery)
+
+- **GitHub Repository**: https://github.com/Xenz2207/XenDrive
+- **Vercel Production**: https://web-bay-gamma-53.vercel.app
+- **Cloudflare Pages**: https://master.xendrive-cloud.pages.dev
+- **Cloudflare Discovery Worker**: https://xendrive-discovery.xenz-wora.workers.dev
+
+> **ทำงานอย่างไร?** เมื่อนำแพ็กเกจตัวติดตั้ง (`XenDrive-Server-Windows-x64.zip`) ไปเปิดรันบนคอมเครื่องใดก็ตามด้วย `install-and-run.bat` ตัวแพ็กเกจจะเปิด `cloudflared.exe` (ที่ฝังมาในแพ็กเกจแล้ว) พร้อมส่ง Heartbeat URL ไปยัง Discovery Worker ทุก 60 วินาที ทำให้หน้าเว็บ Vercel, Cloudflare Pages และ iPhone PWA เชื่อมต่อกับคอมเครื่องที่รันแพ็กเกจอยู่ได้เสมอโดยอัตโนมัติ!
+
+---
+
+## 3. การ Deploy Frontend เอง (Vercel / Cloudflare Pages / PWA / APK)
 
 - **Vercel**: นำเข้าโฟลเดอร์ `web/` (มี `vercel.json` ตั้งค่า SPA rewrite ให้แล้ว) → Build command: `npm run build` → Output: `dist`
 - **Cloudflare Pages**: นำเข้าโฟลเดอร์ `web/` (มี `public/_redirects` ให้แล้ว) → Build command: `npm run build` → Output: `dist`
