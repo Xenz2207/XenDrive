@@ -177,14 +177,26 @@ export function AdminView() {
 
       {/* Cute Admin Companion Strip */}
       <div className="panel">
-        <div className="panel-body" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px' }}>
-          <img src="/art/mascot-buddy.jpg" alt="Admin Buddy" className="mascot-buddy" />
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 15 }}>ศูนย์ควบคุมหลังบ้าน XenDrive</div>
-            <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-              จัดการบัญชีผู้ใช้ จัดสรรพื้นที่ Quota ตรวจสอบฮาร์ดดิสก์ และควบคุมระบบสำรองข้อมูลสองชั้น
+        <div
+          className="panel-body"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, padding: '12px 16px' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <img src="/art/mascot-buddy.jpg" alt="Admin Buddy" className="mascot-buddy" />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 15 }}>ศูนย์ควบคุมหลังบ้าน XenDrive</div>
+              <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                จัดการบัญชีผู้ใช้ จัดสรรพื้นที่ Quota ตรวจสอบฮาร์ดดิสก์ และควบคุมระบบสำรองข้อมูลสองชั้น
+              </div>
             </div>
           </div>
+          <img
+            src="/art/mascot-day-rainbow.jpg"
+            alt=""
+            aria-hidden="true"
+            className="banner-mascot"
+            style={{ width: 48, height: 48, borderRadius: '50%' }}
+          />
         </div>
       </div>
 

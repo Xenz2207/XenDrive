@@ -215,7 +215,16 @@ export function App() {
               {theme === 'light' ? 'โหมดมืด' : 'โหมดสว่าง'}
             </button>
           </div>
-          <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-sticker" />
+          <div className="sheet-sticker-row">
+            <img
+              src={theme === 'light' ? '/art/mascot-day-rainbow.jpg' : '/art/mascot-cloud.jpg'}
+              alt="XenDrive"
+              className="mascot-sticker"
+            />
+            {theme === 'light' && (
+              <img src="/art/mascot-day-kitty.jpg" alt="XenDrive Kitty" className="mascot-sticker" />
+            )}
+          </div>
           <h2 style={{ margin: '12px 0 6px', fontSize: 18 }}>ยังไม่พบเครื่องเซิร์ฟเวอร์ที่ออนไลน์</h2>
           <p style={{ color: 'var(--ink-muted)', fontSize: 13, margin: '0 0 16px' }}>
             กรุณาดับเบิลคลิกไฟล์ <code>install-and-run.bat</code> บนคอมพิวเตอร์ที่ติดตั้ง XenDrive Server
@@ -277,7 +286,11 @@ export function App() {
       <aside className="sidebar">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
           <div className="brand">
-            <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-mini" />
+            <img
+              src={theme === 'light' ? '/art/mascot-day-rainbow.jpg' : '/art/mascot-cloud.jpg'}
+              alt="XenDrive"
+              className="mascot-mini"
+            />
             <span>XenDrive</span>
           </div>
           <button
@@ -363,29 +376,37 @@ export function App() {
           )}
         </nav>
 
-        <div className="quota-box">
-          <div style={{ fontWeight: 700, color: 'var(--ink)' }}>{me.user.display_name}</div>
-          <div className="num" style={{ color: 'var(--ink-muted)', marginTop: 2 }}>
-            {formatBytes(me.usage_bytes)} / {formatBytes(me.user.quota_bytes)}
-          </div>
-          {me.user.quota_bytes && (
-            <div className="progress-track">
-              <div
-                className="progress-fill"
-                style={{
-                  width: `${quotaPct}%`,
-                  background: quotaPct >= 90 ? 'var(--coral)' : 'var(--sky)',
-                }}
-              />
+        <div className="quota-peek-wrap">
+          <img
+            src={theme === 'light' ? '/art/mascot-day-kitty.jpg' : '/art/mascot-buddy.jpg'}
+            alt=""
+            aria-hidden="true"
+            className="quota-peek-mascot"
+          />
+          <div className="quota-box" style={{ marginTop: 0 }}>
+            <div style={{ fontWeight: 700, color: 'var(--ink)' }}>{me.user.display_name}</div>
+            <div className="num" style={{ color: 'var(--ink-muted)', marginTop: 2 }}>
+              {formatBytes(me.usage_bytes)} / {formatBytes(me.user.quota_bytes)}
             </div>
-          )}
-          <button
-            className="btn btn-sm"
-            style={{ width: '100%', marginTop: 8 }}
-            onClick={handleLogout}
-          >
-            <LogOut size={13} /> ออกจากระบบ
-          </button>
+            {me.user.quota_bytes && (
+              <div className="progress-track">
+                <div
+                  className="progress-fill"
+                  style={{
+                    width: `${quotaPct}%`,
+                    background: quotaPct >= 90 ? 'var(--coral)' : 'var(--sky)',
+                  }}
+                />
+              </div>
+            )}
+            <button
+              className="btn btn-sm"
+              style={{ width: '100%', marginTop: 8 }}
+              onClick={handleLogout}
+            >
+              <LogOut size={13} /> ออกจากระบบ
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -476,6 +497,33 @@ export function App() {
         <div className="content-wrap">
           {uploadStatus && <div className="alert alert-ok">{uploadStatus}</div>}
 
+          {tab !== 'sync' && tab !== 'admin' && (
+            <div className="welcome-banner">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <img
+                  src={theme === 'light' ? '/art/mascot-day-rainbow.jpg' : '/art/mascot-cloud.jpg'}
+                  alt="XenDrive Mascot"
+                  className="banner-mascot"
+                />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>
+                    สวัสดี {me.user.display_name}!
+                  </div>
+                  <div className="num" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                    มีไฟล์ทั้งหมด {me.counts.all} รายการ • ใช้พื้นที่แล้ว {formatBytes(me.usage_bytes)}
+                  </div>
+                </div>
+              </div>
+              <img
+                src={theme === 'light' ? '/art/mascot-day-kitty.jpg' : '/art/mascot-buddy.jpg'}
+                alt=""
+                aria-hidden="true"
+                className="banner-mascot"
+                style={{ width: 46, height: 46, borderRadius: '50%' }}
+              />
+            </div>
+          )}
+
           {tab === 'sync' ? (
             <SyncGuideView />
           ) : tab === 'admin' && me.user.role === 'admin' ? (
@@ -486,7 +534,16 @@ export function App() {
             </div>
           ) : files.length === 0 ? (
             <div className="panel" style={{ textAlign: 'center', padding: 44 }}>
-              <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-sticker" />
+              <div className="sheet-sticker-row">
+                <img
+                  src={theme === 'light' ? '/art/mascot-day-rainbow.jpg' : '/art/mascot-cloud.jpg'}
+                  alt="XenDrive"
+                  className="mascot-sticker"
+                />
+                {theme === 'light' && (
+                  <img src="/art/mascot-day-kitty.jpg" alt="XenDrive Kitty" className="mascot-sticker" />
+                )}
+              </div>
               <div style={{ fontWeight: 700, fontSize: 16, marginTop: 12 }}>ยังไม่มีไฟล์ในหมวดนี้เลย!</div>
               <div style={{ color: 'var(--ink-muted)', fontSize: 13, margin: '4px 0 16px' }}>
                 กดอัปโหลดไฟล์จากเครื่อง หรือเปิด Wi-Fi ซิงค์เพื่อสำรองรูปจากมือถืออัตโนมัติ
@@ -646,6 +703,13 @@ export function App() {
       </nav>
 
       {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+
+      <img
+        className="corner-mascot"
+        src={theme === 'light' ? '/art/mascot-day-rainbow.jpg' : '/art/mascot-cloud.jpg'}
+        alt=""
+        aria-hidden="true"
+      />
 
       {previewItem && (
         <div className="modal-backdrop" onClick={() => setPreviewItem(null)}>

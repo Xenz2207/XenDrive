@@ -52,7 +52,18 @@ export function LoginView({ theme, onToggleTheme, nodeInfo, onLogin, onServerCha
         </div>
 
         <div style={{ textAlign: 'center', marginBottom: 18 }}>
-          <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-sticker" />
+          <div className="sheet-sticker-row">
+            <img
+              src={theme === 'light' ? '/art/mascot-day-rainbow.jpg' : '/art/mascot-cloud.jpg'}
+              alt="XenDrive"
+              className="mascot-sticker"
+            />
+            <img
+              src={theme === 'light' ? '/art/mascot-day-kitty.jpg' : '/art/mascot-buddy.jpg'}
+              alt="XenDrive Companion"
+              className="mascot-sticker"
+            />
+          </div>
           <h1 style={{ margin: '10px 0 4px', fontSize: 20 }}>ยินดีต้อนรับสู่ XenDrive</h1>
           <p style={{ color: 'var(--ink-muted)', fontSize: 13, margin: 0 }}>
             คลาวด์ส่วนตัวบนเครื่องของคุณ (Rust + phai-sql)

@@ -73,7 +73,12 @@ export function SetupWizard({ theme, onToggleTheme, onComplete }: Props) {
       <div className="setup-sheet">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <img src="/art/mascot-cloud.jpg" alt="XenDrive" className="mascot-mini" style={{ width: 46, height: 46 }} />
+            <img
+              src={theme === 'light' ? '/art/mascot-day-rainbow.jpg' : '/art/mascot-cloud.jpg'}
+              alt="XenDrive"
+              className="mascot-mini"
+              style={{ width: 48, height: 48 }}
+            />
             <div>
               <h1 style={{ margin: 0, fontSize: 18 }}>ตั้งค่า XenDrive Server ครั้งแรก</h1>
               <div style={{ color: 'var(--ink-muted)', fontSize: 12 }}>
@@ -82,9 +87,18 @@ export function SetupWizard({ theme, onToggleTheme, onComplete }: Props) {
               </div>
             </div>
           </div>
-          <button className="btn btn-sm" onClick={onToggleTheme}>
-            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <img
+              src={theme === 'light' ? '/art/mascot-day-kitty.jpg' : '/art/mascot-buddy.jpg'}
+              alt=""
+              aria-hidden="true"
+              className="mascot-mini"
+              style={{ width: 38, height: 38, borderColor: 'var(--coral)' }}
+            />
+            <button className="btn btn-sm" onClick={onToggleTheme}>
+              {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+            </button>
+          </div>
         </div>
 
         {error && <div className="alert alert-err">{error}</div>}
