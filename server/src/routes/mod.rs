@@ -70,5 +70,6 @@ async fn health(axum::extract::State(state): axum::extract::State<AppState>) -> 
         "version": env!("CARGO_PKG_VERSION"),
         "engine": "Rust + phai-sql (AES-256 encrypted SQLite 3)",
         "setup_complete": cfg.setup_complete,
+        "supports_folder_upload": true,
     }))
 }

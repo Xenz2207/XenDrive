@@ -1,4 +1,5 @@
-use crate::db::{val_i64, val_str};
+use crate::db::{val_i64, val_opt_i64, val_str};
+use crate::routes::files::validate_folder;
 use crate::media::{categorize_file, detect_mime, extract_true_created_at};
 use crate::state::{check_user_quota, ApiError, AppState, AuthUser, SyncOrAuthUser, UploadSession};
 use crate::storage::{commit_blob, hash_file_sha256, write_bytes_to_temp};
@@ -36,6 +37,7 @@ pub async fn init_upload(
         return Err(ApiError::bad_request("File name is required"));
     }
     check_user_quota(&state, user.id, req.size_bytes).await?;
+    validate_folder(&state, user.id, req.folder_id).await?;
 
     let cfg = state.config.read().await.clone();
     let upload_id = Uuid::new_v4().to_string();
@@ -213,6 +215,8 @@ pub async fn finalize_staged_file(
     source: String,
 ) -> Result<Json<JsonValue>, ApiError> {
     let category = categorize_file(&name, &mime_type).to_string();
+    let folder_id = folder_id.filter(|id| *id > 0);
+    validate_folder(state, user_id, folder_id).await?;
     let tp_clone = temp_path.clone();
     let cat_clone = category.clone();
 
@@ -227,13 +231,23 @@ pub async fn finalize_staged_file(
         .map_err(|e| ApiError::internal(e.to_string()))?
         .map_err(ApiError::internal)?;
 
-    // Check user-level deduplication for auto-sync sources (android / ios)
+    // Auto-sync deduplicates across the account; web uploads retain distinct paths.
+    let mut dedup_sql = String::from(
+        "SELECT id, name, category, mime_type, size_bytes, sha256, created_at, created_ts, uploaded_at, source, folder_id
+         FROM files WHERE user_id = ? AND sha256 = ? AND trashed_at IS NULL",
+    );
+    let mut dedup_params = vec![Value::Integer(user_id), Value::Text(sha256.clone())];
+    if source == "web" {
+        dedup_sql.push_str(" AND name = ? AND COALESCE(folder_id, 0) = ?");
+        dedup_params.push(Value::Text(name.clone()));
+        dedup_params.push(Value::Integer(folder_id.unwrap_or(0)));
+    }
+    dedup_sql.push_str(" LIMIT 1");
     let dup_qr = state
         .db
         .query(
-            "SELECT id, name, category, mime_type, size_bytes, sha256, created_at, created_ts, uploaded_at, source
-             FROM files WHERE user_id = ? AND sha256 = ? AND trashed_at IS NULL LIMIT 1",
-            vec![Value::Integer(user_id), Value::Text(sha256.clone())],
+            &dedup_sql,
+            dedup_params,
         )
         .await
         .map_err(ApiError::internal)?;
@@ -253,6 +267,7 @@ pub async fn finalize_staged_file(
                 "created_ts": val_i64(&existing[7]),
                 "uploaded_at": val_str(&existing[8]),
                 "source": val_str(&existing[9]),
+                "folder_id": val_opt_i64(&existing[10]),
             }
         })));
     }

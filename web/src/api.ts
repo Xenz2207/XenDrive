@@ -23,6 +23,27 @@ export interface FileItem {
   source: string;
 }
 
+export interface FolderItem {
+  id: number;
+  parent_id: number | null;
+  name: string;
+  created_at: string;
+}
+
+export function folderPath(folder: FolderItem, folders: FolderItem[]): string {
+  const names = [folder.name];
+  const visited = new Set([folder.id]);
+  let parentId = folder.parent_id;
+  while (parentId != null && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = folders.find((item) => item.id === parentId);
+    if (!parent) break;
+    names.unshift(parent.name);
+    parentId = parent.parent_id;
+  }
+  return names.join('/');
+}
+
 export interface DiskInfo {
   name: string;
   mount_point: string;
@@ -296,7 +317,8 @@ export function exportZipUrl(params: {
 
 export async function uploadFileChunked(
   file: File,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  folderId: number | null = null
 ): Promise<{ deduplicated: boolean; file: FileItem }> {
   const initRes = await apiFetch<{ upload_id: string; chunk_size: number }>(
     '/api/uploads/init',
@@ -308,6 +330,7 @@ export async function uploadFileChunked(
         mime_type: file.type || undefined,
         created_ms: file.lastModified || Date.now(),
         source: 'web',
+        folder_id: folderId,
       }),
     }
   );
@@ -339,6 +362,54 @@ export async function uploadFileChunked(
     `/api/uploads/${initRes.upload_id}/complete`,
     { method: 'POST' }
   );
+}
+
+export async function uploadFolderFiles(
+  files: File[],
+  onProgress: (file: File, index: number, total: number, pct: number) => void,
+  parentId: number | null = null
+): Promise<{ uploaded: number; errors: string[] }> {
+  const paths = files.map((file) => {
+    const parts = (file.webkitRelativePath || '').split('/');
+    if (parts.length < 2 || parts.some((part) => !part.trim() || part === '.' || part === '..')) {
+      throw new Error('ไม่พบเส้นทางโฟลเดอร์ กรุณาใช้ปุ่มอัปโหลดโฟลเดอร์');
+    }
+    return parts.slice(0, -1);
+  });
+  const health = await apiFetch<{ supports_folder_upload?: boolean }>('/api/health');
+  if (!health.supports_folder_upload) {
+    throw new Error('กรุณาอัปเดต xendrive-server.exe บนเครื่องเก็บข้อมูลก่อนอัปโหลดโฟลเดอร์');
+  }
+  const { folders } = await apiFetch<{ folders: FolderItem[] }>('/api/folders');
+  const key = (parent: number | null, name: string) => JSON.stringify([parent, name.trim()]);
+  const cache = new Map(folders.map((folder) => [key(folder.parent_id, folder.name), folder.id]));
+  const errors: string[] = [];
+  let uploaded = 0;
+  for (let index = 0; index < files.length; index++) {
+    const file = files[index];
+    onProgress(file, index, files.length, 0);
+    try {
+      let folderId = parentId;
+      for (const name of paths[index]) {
+        const folderKey = key(folderId, name);
+        let id = cache.get(folderKey);
+        if (id === undefined) {
+          const { folder } = await apiFetch<{ folder: FolderItem }>('/api/folders', {
+            method: 'POST',
+            body: JSON.stringify({ name, parent_id: folderId }),
+          });
+          id = folder.id;
+          cache.set(folderKey, id);
+        }
+        folderId = id;
+      }
+      await uploadFileChunked(file, (pct) => onProgress(file, index, files.length, pct), folderId);
+      uploaded++;
+    } catch (error) {
+      errors.push(`${file.webkitRelativePath}: ${(error as Error).message}`);
+    }
+  }
+  return { uploaded, errors };
 }
 
 export function formatBytes(bytes: number | null | undefined): string {

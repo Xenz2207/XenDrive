@@ -235,6 +235,7 @@ pub async fn update_file(
         }
     }
     if let Some(fid) = req.folder_id {
+        validate_folder(&state, user.id, Some(fid)).await?;
         let fval = if fid <= 0 { Value::Null } else { Value::Integer(fid) };
         state
             .db
@@ -329,6 +330,19 @@ pub struct CreateFolderReq {
     pub parent_id: Option<i64>,
 }
 
+pub async fn validate_folder(state: &AppState, user_id: i64, folder_id: Option<i64>) -> Result<(), ApiError> {
+    if let Some(id) = folder_id.filter(|id| *id > 0) {
+        let qr = state.db.query(
+            "SELECT id FROM folders WHERE id = ? AND user_id = ?",
+            vec![Value::Integer(id), Value::Integer(user_id)],
+        ).await.map_err(ApiError::internal)?;
+        if qr.rows.is_empty() {
+            return Err(ApiError::not_found("Folder not found"));
+        }
+    }
+    Ok(())
+}
+
 pub async fn create_folder(
     State(state): State<AppState>,
     user: AuthUser,
@@ -338,8 +352,10 @@ pub async fn create_folder(
     if name.is_empty() {
         return Err(ApiError::bad_request("Folder name is required"));
     }
+    validate_folder(&state, user.id, req.parent_id).await?;
+    let parent_id = req.parent_id.filter(|id| *id > 0);
     let now = Utc::now().to_rfc3339();
-    let parent_val = match req.parent_id {
+    let parent_val = match parent_id {
         Some(p) if p > 0 => Value::Integer(p),
         _ => Value::Null,
     };
@@ -359,7 +375,7 @@ pub async fn create_folder(
     Ok(Json(json!({
         "folder": {
             "id": id,
-            "parent_id": req.parent_id,
+            "parent_id": parent_id,
             "name": name,
             "created_at": now,
         }

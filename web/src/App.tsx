@@ -17,6 +17,7 @@ import {
   Sun,
   Moon,
   RefreshCw,
+  FolderUp,
 } from 'lucide-react';
 import {
   ActiveNodeInfo,
@@ -26,6 +27,8 @@ import {
   discoverActiveServer,
   fileContentUrl,
   FileItem,
+  FolderItem,
+  folderPath,
   formatBytes,
   formatDateHeading,
   formatDateTime,
@@ -36,6 +39,7 @@ import {
   setServerUrl,
   setToken,
   uploadFileChunked,
+  uploadFolderFiles,
   User,
 } from './api';
 import { SetupWizard } from './components/SetupWizard';
@@ -69,6 +73,8 @@ export function App() {
   const [tab, setTab] = useState<Tab>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [files, setFiles] = useState<FileItem[]>([]);
+  const [folders, setFolders] = useState<FolderItem[]>([]);
+  const [activeFolderId, setActiveFolderId] = useState('');
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<'created_desc' | 'created_asc' | 'name_asc' | 'size_desc'>('created_desc');
@@ -77,7 +83,10 @@ export function App() {
   const [showExport, setShowExport] = useState(false);
   const [previewItem, setPreviewItem] = useState<FileItem | null>(null);
   const [uploadStatus, setUploadStatus] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   const boot = async () => {
     setBootState('loading');
@@ -127,8 +136,13 @@ export function App() {
       if (search.trim()) qs.set('q', search.trim());
       if (fromDate) qs.set('from', fromDate);
       if (toDate) qs.set('to', toDate);
-      const res = await apiFetch<{ files: FileItem[] }>(`/api/files?${qs.toString()}`);
+      if (activeFolderId) qs.set('folder_id', activeFolderId);
+      const [res, folderRes] = await Promise.all([
+        apiFetch<{ files: FileItem[] }>(`/api/files?${qs.toString()}`),
+        apiFetch<{ folders: FolderItem[] }>('/api/folders'),
+      ]);
       setFiles(res.files || []);
+      setFolders(folderRes.folders || []);
     } catch {
       setFiles([]);
     } finally {
@@ -140,7 +154,7 @@ export function App() {
     if (bootState === 'ready') {
       loadFiles();
     }
-  }, [bootState, tab, sort, fromDate, toDate]);
+  }, [bootState, tab, sort, fromDate, toDate, activeFolderId]);
 
   const groupedFiles = useMemo(() => {
     const groups: { key: string; label: string; items: FileItem[] }[] = [];
@@ -158,23 +172,45 @@ export function App() {
     return groups;
   }, [files]);
 
-  const handleUploadFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
+  const handleUploadFiles = async (fileList: FileList | null, directory = false) => {
+    if (!fileList || fileList.length === 0 || isUploading) return;
     const arr = Array.from(fileList);
-    for (let i = 0; i < arr.length; i++) {
-      const f = arr[i];
-      setUploadStatus(`กำลังอัปโหลด (${i + 1}/${arr.length}) ${f.name}...`);
-      try {
-        await uploadFileChunked(f, (pct) => {
-          setUploadStatus(`กำลังอัปโหลด (${i + 1}/${arr.length}) ${f.name} — ${pct}%`);
-        });
-      } catch (e) {
-        alert(`อัปโหลด ${f.name} ไม่สำเร็จ: ${(e as Error).message}`);
+    const folderId = activeFolderId ? Number(activeFolderId) : null;
+    setIsUploading(true);
+    setUploadError('');
+    const progress = (file: File, index: number, total: number, pct: number) => {
+      setUploadStatus(`กำลังอัปโหลด (${index + 1}/${total}) ${file.webkitRelativePath || file.name} — ${pct}%`);
+    };
+    try {
+      let uploaded = 0;
+      const errors: string[] = [];
+      if (directory) {
+        const result = await uploadFolderFiles(arr, progress, folderId);
+        uploaded = result.uploaded;
+        errors.push(...result.errors);
+      } else {
+        for (let index = 0; index < arr.length; index++) {
+          const file = arr[index];
+          progress(file, index, arr.length, 0);
+          try {
+            await uploadFileChunked(file, (pct) => progress(file, index, arr.length, pct), folderId);
+            uploaded++;
+          } catch (error) {
+            errors.push(`${file.name}: ${(error as Error).message}`);
+          }
+        }
       }
+      setUploadStatus(`อัปโหลดสำเร็จ ${uploaded}/${arr.length} ไฟล์`);
+      if (errors.length) setUploadError(`ไม่สำเร็จ ${errors.length} ไฟล์: ${errors.slice(0, 5).join(' • ')}`);
+    } catch (error) {
+      setUploadStatus('');
+      setUploadError((error as Error).message);
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (folderInputRef.current) folderInputRef.current.value = '';
+      await Promise.all([refreshMe(), loadFiles()]);
     }
-    setUploadStatus('');
-    if (fileInputRef.current) fileInputRef.current.value = '';
-    await Promise.all([refreshMe(), loadFiles()]);
   };
 
   const handleDelete = async (item: FileItem) => {
@@ -185,6 +221,8 @@ export function App() {
   };
 
   const handleLogout = () => {
+    setActiveFolderId('');
+    setFolders([]);
     setToken(null);
     setMe(null);
     setBootState('login');
@@ -273,6 +311,11 @@ export function App() {
   }
 
   const handleSwitchNode = (nodeId: string) => {
+    if (isUploading) return;
+    setActiveFolderId('');
+    setFolders([]);
+    setUploadStatus('');
+    setUploadError('');
     selectNode(nodeId);
     setMe(null);
     boot();
@@ -329,6 +372,7 @@ export function App() {
             value={nodeInfo?.node_id || ''}
             onChange={(e) => handleSwitchNode(e.target.value)}
             title="เลือกเครื่องเซิร์ฟเวอร์"
+            disabled={isUploading}
           >
             {nodes.map((n) => (
               <option key={n.node_id || n.hostname} value={n.node_id || ''}>
@@ -347,6 +391,7 @@ export function App() {
         <button
           className="btn btn-sky"
           onClick={() => fileInputRef.current?.click()}
+          disabled={isUploading}
           style={{ width: '100%' }}
         >
           <Upload size={15} /> อัปโหลดไฟล์
@@ -357,6 +402,17 @@ export function App() {
           multiple
           hidden
           onChange={(e) => handleUploadFiles(e.target.files)}
+        />
+        <button className="btn btn-mint" disabled={isUploading} onClick={() => folderInputRef.current?.click()}>
+          <FolderUp size={15} /> อัปโหลดโฟลเดอร์
+        </button>
+        <input
+          ref={folderInputRef}
+          type="file"
+          {...{ webkitdirectory: '' }}
+          multiple
+          hidden
+          onChange={(e) => handleUploadFiles(e.target.files, true)}
         />
 
         <nav className="nav-list">
@@ -440,6 +496,7 @@ export function App() {
               className="btn btn-sm"
               style={{ width: '100%', marginTop: 8 }}
               onClick={handleLogout}
+              disabled={isUploading}
             >
               <LogOut size={13} /> ออกจากระบบ
             </button>
@@ -521,7 +578,7 @@ export function App() {
               <button className="btn btn-amber" onClick={() => setShowExport(true)}>
                 <Download size={14} /> โหลด ZIP
               </button>
-              <button className="btn btn-coral" onClick={() => fileInputRef.current?.click()}>
+              <button className="btn btn-coral" disabled={isUploading} onClick={() => fileInputRef.current?.click()}>
                 <Upload size={14} /> อัปโหลด
               </button>
               <button className="btn btn-sm" onClick={toggleTheme} title="สลับโหมดสี">
@@ -533,6 +590,28 @@ export function App() {
 
         <div className="content-wrap">
           {uploadStatus && <div className="alert alert-ok">{uploadStatus}</div>}
+          {uploadError && <div className="alert alert-err" role="alert">{uploadError}</div>}
+
+          {tab !== 'sync' && tab !== 'admin' && (
+            <div className="panel" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, padding: 12, marginBottom: 16 }}>
+              <select
+                className="select"
+                aria-label="กรองตามโฟลเดอร์"
+                style={{ flex: 1, minWidth: 160 }}
+                value={activeFolderId}
+                disabled={isUploading}
+                onChange={(e) => setActiveFolderId(e.target.value)}
+              >
+                <option value="">ทุกโฟลเดอร์</option>
+                {folders.map((folder) => (
+                  <option key={folder.id} value={folder.id}>{folderPath(folder, folders)}</option>
+                ))}
+              </select>
+              <button className="btn btn-mint" disabled={isUploading} onClick={() => folderInputRef.current?.click()}>
+                <FolderUp size={15} /> อัปโหลดโฟลเดอร์
+              </button>
+            </div>
+          )}
 
           {tab !== 'sync' && tab !== 'admin' && (
             <div className="welcome-banner">

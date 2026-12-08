@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const PORT = 18089;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -267,6 +268,98 @@ try {
   assert.equal(bk.status, 200);
   assert.ok(fs.existsSync(path.join(BACKUP_DIR, 'db', 'xendrive-latest.phdb')));
   console.log('[PASS] 8. Dual-layer backup of phai-sql .phdb & blobs verified');
+
+  // Exercise the actual frontend folder uploader against the running Rust server.
+  const { transform } = await import('../web/node_modules/esbuild/lib/main.js');
+  const { code } = await transform(fs.readFileSync('../web/src/api.ts', 'utf8'), {
+    loader: 'ts', format: 'esm', define: { 'import.meta.env': '{}' },
+  });
+  const apiModule = path.join(TMP, 'web-api.mjs');
+  fs.writeFileSync(apiModule, code);
+  const api = await import(pathToFileURL(apiModule).href);
+  const saved = new Map();
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+    removeItem: key => saved.delete(key),
+  };
+  api.setServerUrl(BASE);
+  api.setToken(bobToken);
+  const makeFile = (relativePath, content) => {
+    const file = new File([content], relativePath.split('/').at(-1), { lastModified: docDateMs });
+    Object.defineProperty(file, 'webkitRelativePath', { value: relativePath });
+    return file;
+  };
+  const folderFiles = [
+    makeFile('งาน/หนึ่ง/readme.txt', 'same contents'),
+    makeFile('งาน/สอง/readme.txt', 'same contents'),
+    makeFile('งาน/หนึ่ง/copy.txt', 'same contents'),
+    makeFile('งาน/หนึ่ง/empty.txt', ''),
+    makeFile('งาน/สอง/big.bin', Buffer.alloc(4 * 1024 * 1024 + 17, 7)),
+  ];
+  const result = await api.uploadFolderFiles(folderFiles, () => {});
+  assert.deepEqual(result, { uploaded: 5, errors: [] });
+  const folderList = await api.apiFetch('/api/folders');
+  assert.equal(folderList.folders.length, 3);
+  const one = folderList.folders.find(f => f.name === 'หนึ่ง');
+  const two = folderList.folders.find(f => f.name === 'สอง');
+  assert.equal(api.folderPath(one, folderList.folders), 'งาน/หนึ่ง');
+  const oneFiles = await api.apiFetch(`/api/files?folder_id=${one.id}`);
+  const twoFiles = await api.apiFetch(`/api/files?folder_id=${two.id}`);
+  assert.equal(oneFiles.files.length, 3);
+  assert.equal(twoFiles.files.length, 2);
+  assert.notEqual(oneFiles.files.find(f => f.name === 'readme.txt').id, twoFiles.files.find(f => f.name === 'readme.txt').id);
+  for (const file of [...oneFiles.files, ...twoFiles.files]) {
+    const content = await req(`/api/files/${file.id}/content`, { headers: { Authorization: `Bearer ${bobToken}` } });
+    assert.equal(content.status, 200);
+    const original = folderFiles.find(f => f.webkitRelativePath === `${api.folderPath(folderList.folders.find(d => d.id === file.folder_id), folderList.folders)}/${file.name}`);
+    assert.deepEqual(content.body, Buffer.from(await original.arrayBuffer()));
+  }
+  assert.deepEqual(await api.uploadFolderFiles(folderFiles, () => {}), result);
+  assert.equal((await api.apiFetch('/api/folders')).folders.length, 3);
+  assert.equal((await api.apiFetch(`/api/files?folder_id=${one.id}`)).files.length, 3);
+  await assert.rejects(api.uploadFolderFiles([new File(['x'], 'flat.txt')], () => {}), /ไม่พบเส้นทาง/);
+  // Older servers must be rejected before any folder/file is created.
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json' } });
+    await assert.rejects(api.uploadFolderFiles(folderFiles, () => {}), /อัปเดต xendrive-server.exe/);
+  } finally { globalThis.fetch = realFetch; }
+  const forbiddenParent = await req('/api/folders', {
+    method: 'POST', headers: { Authorization: `Bearer ${aliceToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'not-mine', parent_id: one.id }),
+  });
+  assert.equal(forbiddenParent.status, 404);
+  const forbiddenUpload = await req('/api/uploads/init', {
+    method: 'POST', headers: { Authorization: `Bearer ${aliceToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'not-mine.txt', size_bytes: 1, folder_id: one.id }),
+  });
+  assert.equal(forbiddenUpload.status, 404);
+  // Deleting one path must leave the shared blob readable through other paths.
+  const deletedId = oneFiles.files.find(f => f.name === 'readme.txt').id;
+  assert.equal((await req(`/api/files/${deletedId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${bobToken}` } })).status, 200);
+  const remaining = twoFiles.files.find(f => f.name === 'readme.txt');
+  const content = await req(`/api/files/${remaining.id}/content`, { headers: { Authorization: `Bearer ${bobToken}` } });
+  assert.equal(content.status, 200);
+  assert.equal(content.body.toString(), 'same contents');
+  try {
+    globalThis.fetch = async (url, options) => {
+      if (String(url).endsWith('/api/uploads/init') && JSON.parse(options.body).name === 'fail.txt') {
+        return new Response(JSON.stringify({ error: 'Test upload failure' }), { status: 507 });
+      }
+      return realFetch(url, options);
+    };
+    const partial = await api.uploadFolderFiles([
+      makeFile('เพิ่ม/fail.txt', 'fail'), makeFile('เพิ่ม/ok.txt', 'success'),
+    ], () => {}, two.id);
+    assert.equal(partial.uploaded, 1);
+    assert.deepEqual(partial.errors, ['เพิ่ม/fail.txt: Test upload failure']);
+    const updated = await api.apiFetch('/api/folders');
+    const nested = updated.folders.find(f => f.name === 'เพิ่ม');
+    assert.equal(api.folderPath(nested, updated.folders), 'งาน/สอง/เพิ่ม');
+    assert.equal((await api.apiFetch(`/api/files?folder_id=${nested.id}`)).files[0].name, 'ok.txt');
+  } finally { globalThis.fetch = realFetch; }
+  console.log('[PASS] 9. Folder upload preserves nested Thai paths, duplicate contents, empty files, multi-chunk files, safe retries, user isolation and shared blob references');
 
   console.log('\nALL XENDRIVE v2 (RUST + PHAI-SQL) E2E TESTS PASSED!');
 } finally {
