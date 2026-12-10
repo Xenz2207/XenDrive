@@ -19,13 +19,14 @@ export function LoginView({ theme, onToggleTheme, nodeInfo, nodes, onSelectNode,
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [connectionError, setConnectionError] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setConnectionError(false);
     setLoading(true);
     try {
-      if (serverInput.trim()) setServerUrl(serverInput);
       const res = await apiFetch<{ token: string; user: User }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username, password }),
@@ -33,7 +34,9 @@ export function LoginView({ theme, onToggleTheme, nodeInfo, nodes, onSelectNode,
       setToken(res.token);
       onLogin(res.user);
     } catch (err) {
-      setError((err as Error).message);
+      const unreachable = err instanceof TypeError;
+      setConnectionError(unreachable);
+      setError(unreachable ? 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาค้นหาเครื่องอีกครั้ง' : (err as Error).message);
     } finally {
       setLoading(false);
     }
@@ -73,6 +76,13 @@ export function LoginView({ theme, onToggleTheme, nodeInfo, nodes, onSelectNode,
         </div>
 
         {error && <div className="alert alert-err">{error}</div>}
+        {connectionError && (
+          <button type="button" className="btn" onClick={() => {
+            clearManualServerOverride();
+            setToken(null);
+            onServerChange();
+          }}>ค้นหาเซิร์ฟเวอร์อีกครั้ง</button>
+        )}
 
         <form onSubmit={handleSubmit} className="form-grid">
           {nodes.length > 0 && (

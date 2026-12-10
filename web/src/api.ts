@@ -186,7 +186,20 @@ export async function discoverActiveServer(): Promise<ActiveNodeInfo> {
   }
 
   // 2. Manual override
-  const manual = localStorage.getItem(SERVER_URL_KEY);
+  let manual = localStorage.getItem(SERVER_URL_KEY);
+  if (manual && DISCOVERY_URL && /^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/i.test(manual)) {
+    // Older login forms saved the discovered tunnel as a permanent override.
+    try {
+      const health = await fetch(manual.replace(/\/$/, '') + '/api/health', {
+        cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000),
+      });
+      if (!health.ok || (await health.json()).ok !== true) throw new Error('Tunnel offline');
+    } catch {
+      clearManualServerOverride();
+      setToken(null);
+      manual = null;
+    }
+  }
   if (manual && manual.trim()) {
     cachedNodeInfo = {
       online: true,
