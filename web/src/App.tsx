@@ -75,8 +75,9 @@ export function App() {
   const [manualUrl, setManualUrl] = useState('');
   const [me, setMe] = useState<MeResponse | null>(null);
   const [tab, setTab] = useState<Tab>('all');
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => localStorage.getItem('xendrive_view') === 'grid' ? 'grid' : 'list');
   const [files, setFiles] = useState<FileItem[]>([]);
+  useEffect(() => { localStorage.setItem('xendrive_view', viewMode); }, [viewMode]);
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [activeFolderId, setActiveFolderId] = useState('');
   const [selection, setSelection] = useState<number[]>([]);
@@ -369,7 +370,7 @@ export function App() {
     tab === 'sync' ? 'ซิงค์อัตโนมัติ (Wi-Fi & iPhone)' : 'จัดการระบบและบัญชีผู้ใช้';
 
   return (
-    <div className="app-shell">
+    <div className={tab === "admin" || tab === "sync" ? "app-shell" : "app-shell drive-shell"}>
       {/* Desktop Sidebar */}
       <aside className="sidebar">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
@@ -546,19 +547,22 @@ export function App() {
                 <Search size={14} className="search-icon" />
                 <input
                   className="input"
-                  placeholder="ค้นหาชื่อไฟล์..."
+                  aria-label="ค้นหาไฟล์" placeholder="ค้นหาในไดรฟ์"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && loadFiles()}
                 />
               </div>
 
+              <details className="drive-filters">
+                <summary>ตัวกรองและการเรียง</summary>
+                <div className="filter-sheet">
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input
                   type="date"
                   className="input num"
                   style={{ width: 136 }}
-                  value={fromDate}
+                  aria-label="วันที่เริ่มต้น" value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
                 />
                 <span style={{ color: 'var(--ink-muted)', fontSize: 12 }}>ถึง</span>
@@ -566,7 +570,7 @@ export function App() {
                   type="date"
                   className="input num"
                   style={{ width: 136 }}
-                  value={toDate}
+                  aria-label="วันที่สิ้นสุด" value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
                 />
               </div>
@@ -574,7 +578,7 @@ export function App() {
               <select
                 className="select"
                 style={{ width: 165 }}
-                value={sort}
+                aria-label="เรียงไฟล์" value={sort}
                 onChange={(e) => setSort(e.target.value as typeof sort)}
               >
                 <option value="created_desc">วันสร้างล่าสุด</option>
@@ -583,17 +587,19 @@ export function App() {
                 <option value="size_desc">ขนาดใหญ่สุด</option>
               </select>
 
+                </div>
+              </details>
               <div className="segmented">
                 <button
                   type="button"
-                  className={viewMode === 'grid' ? 'active' : ''}
+                  aria-label="มุมมองตารางรูปภาพ" aria-pressed={viewMode === 'grid'} className={viewMode === 'grid' ? 'active' : ''}
                   onClick={() => setViewMode('grid')}
                 >
                   <LayoutGrid size={14} />
                 </button>
                 <button
                   type="button"
-                  className={viewMode === 'list' ? 'active' : ''}
+                  aria-label="มุมมองรายการ" aria-pressed={viewMode === 'list'} className={viewMode === 'list' ? 'active' : ''}
                   onClick={() => setViewMode('list')}
                 >
                   <List size={14} />
@@ -618,7 +624,17 @@ export function App() {
           {uploadError && <div className="alert alert-err" role="alert">{uploadError}</div>}
 
           {tab !== 'sync' && tab !== 'admin' && (
-            <div className="panel" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, padding: 12, marginBottom: 16 }}>
+            <section className="drive-tools">
+              <header className="drive-heading">
+                <div>
+                  {currentFolder && <button className="drive-parent" disabled={isUploading} onClick={() => setActiveFolderId(String(currentFolder.parent_id ?? ''))}>
+                    ← {folders.find(f => f.id === currentFolder.parent_id)?.name ?? 'ไดรฟ์ของฉัน'}
+                  </button>}
+                  <h1>{currentFolder?.name ?? ({ all: 'ไดรฟ์ของฉัน', photo: 'รูปภาพ', video: 'วิดีโอ', file: 'เอกสารและไฟล์' }[tab])}</h1>
+                </div>
+                <button className="btn drive-new" disabled={isUploading} onClick={() => setFolderAction('create')}><FolderPlus size={17} /> สร้างโฟลเดอร์</button>
+              </header>
+              <div className="drive-locations">
               <select
                 className="select"
                 aria-label="กรองตามโฟลเดอร์"
@@ -632,19 +648,18 @@ export function App() {
                   <option key={folder.id} value={folder.id}>{folderPath(folder, folders)}</option>
                 ))}
               </select>
-              <button className="btn btn-sky" disabled={isUploading} onClick={() => setFolderAction('create')}>
-                <FolderPlus size={15} /> สร้างโฟลเดอร์
-              </button>
               <button className="btn btn-mint" disabled={isUploading} onClick={() => folderInputRef.current?.click()}>
                 <FolderUp size={15} /> อัปโหลดโฟลเดอร์
               </button>
-              {(childFolders.length > 0 || currentFolder) && <nav aria-label="โฟลเดอร์" className="folder-controls folder-row">
-                {currentFolder && <button className="btn btn-sm" disabled={isUploading} onClick={() => setActiveFolderId(String(currentFolder.parent_id ?? ''))}>↑ ย้อนขึ้น</button>}
-                {childFolders.map(f => <button key={f.id} className="btn btn-sm" disabled={isUploading} onClick={() => setActiveFolderId(String(f.id))}>
-                  <Folder size={15} />{f.name}
-                </button>)}
-              </nav>}
-              {files.length > 0 && !loadingFiles && <div className="folder-controls folder-row">
+              </div>
+              {childFolders.length > 0 && <div className="drive-folder-section"><h2>โฟลเดอร์</h2>
+                <nav aria-label="โฟลเดอร์" className="drive-folders">
+                  {childFolders.map(f => <button key={f.id} disabled={isUploading} onClick={() => setActiveFolderId(String(f.id))}>
+                    <Folder size={20} /><span>{f.name}</span>
+                  </button>)}
+                </nav></div>}
+              <h2>ไฟล์ <small>{loadingFiles ? '…' : files.length}</small></h2>
+              {files.length > 0 && !loadingFiles && <div className={selectedFiles.length ? 'drive-selection has-selection' : 'drive-selection'}>
                 <label><input type="checkbox" checked={selectedFiles.length === files.length}
                   ref={el => { if (el) el.indeterminate = selectedFiles.length > 0 && selectedFiles.length < files.length; }}
                   onChange={e => setSelection(e.target.checked ? files.map(f => f.id) : [])} /> เลือกทั้งหมดที่แสดง</label>
@@ -653,34 +668,7 @@ export function App() {
                 </button>}
               </div>}
               {folderNotice && <div role="status" className="folder-row">{folderNotice}</div>}
-            </div>
-          )}
-
-          {tab !== 'sync' && tab !== 'admin' && (
-            <div className="welcome-banner">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <img
-                  src={theme === 'light' ? '/art/mascot-day-rainbow.jpg' : '/art/mascot-cloud.jpg'}
-                  alt="XenDrive Mascot"
-                  className="banner-mascot"
-                />
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>
-                    สวัสดี {me.user.display_name}!
-                  </div>
-                  <div className="num" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                    มีไฟล์ทั้งหมด {me.counts.all} รายการ • ใช้พื้นที่แล้ว {formatBytes(me.usage_bytes)}
-                  </div>
-                </div>
-              </div>
-              <img
-                src={theme === 'light' ? '/art/mascot-day-kitty.jpg' : '/art/mascot-buddy.jpg'}
-                alt=""
-                aria-hidden="true"
-                className="banner-mascot"
-                style={{ width: 46, height: 46, borderRadius: '50%' }}
-              />
-            </div>
+            </section>
           )}
 
           {tab === 'sync' ? (
@@ -693,20 +681,7 @@ export function App() {
             </div>
           ) : files.length === 0 ? (
             <div className="panel" style={{ textAlign: 'center', padding: 44 }}>
-              <div className="sheet-sticker-row">
-                <img
-                  src={theme === 'light' ? '/art/mascot-day-rainbow.jpg' : '/art/mascot-cloud.jpg'}
-                  alt="XenDrive"
-                  className="mascot-sticker"
-                />
-                {theme === 'light' && (
-                  <img src="/art/mascot-day-kitty.jpg" alt="XenDrive Kitty" className="mascot-sticker" />
-                )}
-              </div>
-              <div style={{ fontWeight: 700, fontSize: 16, marginTop: 12 }}>ยังไม่มีไฟล์ในหมวดนี้เลย!</div>
-              <div style={{ color: 'var(--ink-muted)', fontSize: 13, margin: '4px 0 16px' }}>
-                กดอัปโหลดไฟล์จากเครื่อง หรือเปิด Wi-Fi ซิงค์เพื่อสำรองรูปจากมือถืออัตโนมัติ
-              </div>
+              <Folder size={32} /><h3>ไม่พบไฟล์ในมุมมองนี้</h3>
               <button className="btn btn-sky" onClick={() => fileInputRef.current?.click()}>
                 <Upload size={14} /> เลือกไฟล์เพื่ออัปโหลด
               </button>
@@ -714,44 +689,29 @@ export function App() {
           ) : viewMode === 'list' ? (
             <div className="panel">
               <div className="table-wrap">
-                <table className="table">
+                <table className="table drive-table">
                   <thead>
                     <tr>
                       <th aria-label="เลือกไฟล์"></th><th>ชื่อไฟล์</th>
-                      <th>ประเภท</th>
-                      <th>วัน-เวลาสร้างจริง</th>
+                      <th>ตำแหน่ง</th>
+                      <th>วันที่สร้าง</th>
                       <th style={{ textAlign: 'right' }}>ขนาด</th>
                       <th style={{ textAlign: 'right' }}>จัดการ</th>
                     </tr>
                   </thead>
                   <tbody>
                     {files.map((item) => (
-                      <tr key={item.id}>
+                      <tr key={item.id} className={selection.includes(item.id) ? "is-selected" : ""}>
                         <td>{fileCheck(item)}</td>
                         <td>
                           <button
                             type="button"
-                            className="btn-ghost"
-                            style={{ border: 'none', padding: 0, cursor: 'pointer', fontWeight: 600 }}
-                            onClick={() => setPreviewItem(item)}
-                          >
-                            {item.name}
+                            className="drive-filename" title={item.name} onClick={() => setPreviewItem(item)}>
+                            {item.category === 'photo' ? <ImageIcon size={19} /> : item.category === 'video' ? <Film size={19} /> : <FileText size={19} />}
+                            <span>{item.name}</span>
                           </button>
                         </td>
-                        <td>
-                          <span
-                            className={`cat-tag ${
-                              item.category === 'photo'
-                                ? 'cat-photo'
-                                : item.category === 'video'
-                                ? 'cat-video'
-                                : 'cat-file'
-                            }`}
-                            style={{ position: 'static' }}
-                          >
-                            {item.category === 'photo' ? 'รูป' : item.category === 'video' ? 'วิดีโอ' : 'ไฟล์'}
-                          </span>
-                        </td>
+                        <td>{folders.find(f => f.id === item.folder_id)?.name ?? 'ไดรฟ์ของฉัน'}</td>
                         <td className="num" style={{ color: 'var(--ink-secondary)' }}>
                           {formatDateTime(item.created_ts)}
                         </td>
@@ -768,7 +728,7 @@ export function App() {
                             >
                               <Download size={12} /> โหลด
                             </a>
-                            <button className="btn btn-danger btn-sm" onClick={() => handleDelete(item)}>
+                            <button className="btn btn-danger btn-sm" aria-label={"ลบ " + item.name} onClick={() => handleDelete(item)}>
                               <Trash2 size={12} />
                             </button>
                           </div>
@@ -790,7 +750,7 @@ export function App() {
                 </h3>
                 <div className="media-grid">
                   {group.items.map((item) => (
-                    <div key={item.id} className="file-card">
+                    <div key={item.id} className={selection.includes(item.id) ? "file-card is-selected" : "file-card"}>
                       <label className="file-select">{fileCheck(item)}</label>
                       <div className="file-thumb" onClick={() => setPreviewItem(item)}>
                         {item.category === 'photo' ? (
@@ -826,7 +786,7 @@ export function App() {
                         >
                           <Download size={12} /> โหลด
                         </a>
-                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(item)}>
+                        <button className="btn btn-danger btn-sm" aria-label={"ลบ " + item.name} onClick={() => handleDelete(item)}>
                           <Trash2 size={12} />
                         </button>
                       </div>
