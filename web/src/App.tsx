@@ -18,6 +18,9 @@ import {
   Moon,
   RefreshCw,
   FolderUp,
+  Folder,
+  FolderPlus,
+  FolderInput,
 } from 'lucide-react';
 import {
   ActiveNodeInfo,
@@ -44,6 +47,7 @@ import {
 } from './api';
 import { SetupWizard } from './components/SetupWizard';
 import { LoginView } from './components/LoginView';
+import { FolderDialog } from './components/FolderDialog';
 import { ExportModal } from './components/ExportModal';
 import { SyncGuideView } from './components/SyncGuideView';
 import { AdminView } from './components/AdminView';
@@ -75,6 +79,21 @@ export function App() {
   const [files, setFiles] = useState<FileItem[]>([]);
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [activeFolderId, setActiveFolderId] = useState('');
+  const [selection, setSelection] = useState<number[]>([]);
+  const [folderAction, setFolderAction] = useState<'create' | FileItem[] | null>(null);
+  const [folderNotice, setFolderNotice] = useState('');
+  const listRevision = useRef(0);
+  const currentFolder = folders.find(f => String(f.id) === activeFolderId);
+  const selectedFiles = files.filter(f => selection.includes(f.id));
+  const childFolders = folders.filter(f => f.parent_id === (currentFolder?.id ?? null));
+
+  function fileCheck(file: FileItem) {
+    return <input type="checkbox" aria-label={'เลือก ' + file.name} checked={selection.includes(file.id)}
+      onChange={e => {
+        const checked = e.target.checked;
+        setSelection(ids => checked ? [...ids, file.id] : ids.filter(id => id !== file.id));
+      }} />;
+  }
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<'created_desc' | 'created_asc' | 'name_asc' | 'size_desc'>('created_desc');
@@ -130,6 +149,7 @@ export function App() {
 
   const loadFiles = async () => {
     if (tab === 'sync' || tab === 'admin') return;
+    const revision = ++listRevision.current;
     setLoadingFiles(true);
     try {
       const qs = new URLSearchParams({ category: tab, sort });
@@ -141,16 +161,21 @@ export function App() {
         apiFetch<{ files: FileItem[] }>(`/api/files?${qs.toString()}`),
         apiFetch<{ folders: FolderItem[] }>('/api/folders'),
       ]);
+      if (revision !== listRevision.current) return;
       setFiles(res.files || []);
+      setSelection(ids => ids.filter(id => res.files.some(f => f.id === id)));
       setFolders(folderRes.folders || []);
     } catch {
-      setFiles([]);
+      if (revision === listRevision.current) setFiles([]);
     } finally {
-      setLoadingFiles(false);
+      if (revision === listRevision.current) setLoadingFiles(false);
     }
   };
 
   useEffect(() => {
+    setSelection([]);
+    setFolderAction(null);
+    setFolderNotice('');
     if (bootState === 'ready') {
       loadFiles();
     }
@@ -607,9 +632,27 @@ export function App() {
                   <option key={folder.id} value={folder.id}>{folderPath(folder, folders)}</option>
                 ))}
               </select>
+              <button className="btn btn-sky" disabled={isUploading} onClick={() => setFolderAction('create')}>
+                <FolderPlus size={15} /> สร้างโฟลเดอร์
+              </button>
               <button className="btn btn-mint" disabled={isUploading} onClick={() => folderInputRef.current?.click()}>
                 <FolderUp size={15} /> อัปโหลดโฟลเดอร์
               </button>
+              {(childFolders.length > 0 || currentFolder) && <nav aria-label="โฟลเดอร์" className="folder-controls folder-row">
+                {currentFolder && <button className="btn btn-sm" disabled={isUploading} onClick={() => setActiveFolderId(String(currentFolder.parent_id ?? ''))}>↑ ย้อนขึ้น</button>}
+                {childFolders.map(f => <button key={f.id} className="btn btn-sm" disabled={isUploading} onClick={() => setActiveFolderId(String(f.id))}>
+                  <Folder size={15} />{f.name}
+                </button>)}
+              </nav>}
+              {files.length > 0 && !loadingFiles && <div className="folder-controls folder-row">
+                <label><input type="checkbox" checked={selectedFiles.length === files.length}
+                  ref={el => { if (el) el.indeterminate = selectedFiles.length > 0 && selectedFiles.length < files.length; }}
+                  onChange={e => setSelection(e.target.checked ? files.map(f => f.id) : [])} /> เลือกทั้งหมดที่แสดง</label>
+                {selectedFiles.length > 0 && <button className="btn btn-mint btn-sm" onClick={() => setFolderAction(selectedFiles)}>
+                  <FolderInput size={15} /> ย้าย {selectedFiles.length} ไฟล์
+                </button>}
+              </div>}
+              {folderNotice && <div role="status" className="folder-row">{folderNotice}</div>}
             </div>
           )}
 
@@ -674,7 +717,7 @@ export function App() {
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>ชื่อไฟล์</th>
+                      <th aria-label="เลือกไฟล์"></th><th>ชื่อไฟล์</th>
                       <th>ประเภท</th>
                       <th>วัน-เวลาสร้างจริง</th>
                       <th style={{ textAlign: 'right' }}>ขนาด</th>
@@ -684,6 +727,7 @@ export function App() {
                   <tbody>
                     {files.map((item) => (
                       <tr key={item.id}>
+                        <td>{fileCheck(item)}</td>
                         <td>
                           <button
                             type="button"
@@ -747,6 +791,7 @@ export function App() {
                 <div className="media-grid">
                   {group.items.map((item) => (
                     <div key={item.id} className="file-card">
+                      <label className="file-select">{fileCheck(item)}</label>
                       <div className="file-thumb" onClick={() => setPreviewItem(item)}>
                         {item.category === 'photo' ? (
                           <img src={fileContentUrl(item.id)} alt={item.name} loading="lazy" />
@@ -819,6 +864,20 @@ export function App() {
       </nav>
 
       {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+      {folderAction && <FolderDialog files={folderAction === 'create' ? null : folderAction} folders={folders}
+        parentId={currentFolder?.id ?? null} onClose={() => setFolderAction(null)}
+        onCreated={folder => {
+          setFolders(items => [...items.filter(f => f.id !== folder.id), folder]);
+          setFolderAction(null);
+          setFolderNotice('สร้างโฟลเดอร์ ' + folder.name + ' แล้ว');
+        }}
+        onMoved={(ids, destination, failed) => {
+          setFiles(items => items.map(f => ids.includes(f.id) ? { ...f, folder_id: destination } : f)
+            .filter(f => !activeFolderId || String(f.folder_id) === activeFolderId));
+          setFolderAction(null);
+          setSelection(failed);
+          setFolderNotice(`ย้ายแล้ว ${ids.length} ไฟล์` + (failed.length ? ` · ย้ายไม่สำเร็จ ${failed.length} ไฟล์ เลือกไว้ให้ลองอีกครั้ง` : ''));
+        }} />}
 
       <img
         className="corner-mascot"
